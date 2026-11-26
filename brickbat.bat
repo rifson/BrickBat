@@ -1297,7 +1297,7 @@ echo   !cDim!properties: how far back its history goes, and how long VACUUM keep
 echo(
 echo   !cKey![1]!c0! Browse catalogs and schemas in !cHead!!DBX_PROFILE!!c0!
 echo   !cKey![2]!c0! Search tables by name
-echo   !cKey![3]!c0! Open a table by its full name
+echo   !cKey![3]!c0! Open by name - a catalog, a schema or a table
 echo   !cKey![W]!c0! Pick the SQL warehouse that runs retention changes
 echo   !cKey![B]!c0! Back
 echo(
@@ -1324,6 +1324,7 @@ goto :tables_menu
 
 rem ---- browse: catalogs, then schemas, then the tables of one schema - one call each
 :tb_catalogs
+set "TB_VIA=browse"
 call :screen "Catalogs in !DBX_PROFILE!"
 echo(
 echo   !cDim!Loading catalogs...!c0!
@@ -1361,13 +1362,13 @@ if errorlevel 1 (
   echo(
   call :show_err tables
   call :pause_any
-  goto :tb_cat_show
+  goto :tb_up_cat
 )
 if "!SH_N!"=="0" (
   echo(
   echo   No schemas in !TB_CAT! that you can see.
   call :pause_any
-  goto :tb_cat_show
+  goto :tb_up_cat
 )
 set "SH_FILTER="
 call :match_list SH
@@ -1377,9 +1378,10 @@ echo(
 for /l %%i in (1,1,!SH_N!) do if defined SH_V_%%i call :schema_row %%i
 call :list_footer SH schemas
 call :pick_or_filter SH "Schema"
-if "!PF_DO!"=="back" goto :tb_cat_show
+if "!PF_DO!"=="back" goto :tb_up_cat
 if "!PF_DO!"=="show" goto :tb_sch_show
 set "TB_SCH=!SH_NAME_%PICK%!"
+:tb_tables
 call :screen "Tables in !TB_CAT!.!TB_SCH!"
 echo(
 echo   !cDim!Loading the tables and their retention...!c0!
@@ -1388,13 +1390,13 @@ if errorlevel 1 (
   echo(
   call :show_err tables
   call :pause_any
-  goto :tb_sch_show
+  goto :tb_up_sch
 )
 if "!TL_N!"=="0" (
   echo(
   echo   No tables in !TB_CAT!.!TB_SCH! that you can see.
   call :pause_any
-  goto :tb_sch_show
+  goto :tb_up_sch
 )
 set "TL_TITLE=Tables in !TB_CAT!.!TB_SCH!"
 set "TL_FILTER="
@@ -1473,30 +1475,73 @@ goto :tp
 
 rem ---- open a table by its full name - one call ---------------------------------
 :tb_open_name
-call :screen "Open a table"
+call :screen "Open by name"
 echo(
-echo   !cDim!The full name is catalog.schema.table, for example main.sales.orders.!c0!
+echo   Type as much of the name as you know: a catalog, catalog.schema or catalog.schema.table.
+echo   !cDim!For example  main                a catalog - pick or search its schemas!c0!
+echo   !cDim!             main.sales          a schema - its tables and their retention!c0!
+echo   !cDim!             main.sales.orders   a table!c0!
+echo(
 set "_in="
-set /p "_in=!c0!   Full name (blank = back): "
+set /p "_in=!c0!   Name (blank = back): "
 if not defined _in goto :tables_menu
 set "_in=!_in:"=!"
 if not defined _in goto :tables_menu
 set "_in=!_in: =!"
 if not defined _in goto :tables_menu
+if "!_in:~-1!"=="." set "_in=!_in:~0,-1!"
+if not defined _in goto :tables_menu
 set "_ok="
 call :bad_chars _in ""
-if errorlevel 1 if "!_in:..=!"=="!_in!" if not "!_in:~0,1!"=="." if not "!_in:~-1!"=="." (
-  for /f "tokens=1-4 delims=." %%a in ("!_in!") do if not "%%c"=="" if "%%d"=="" set "_ok=1"
+if errorlevel 1 if "!_in:..=!"=="!_in!" if not "!_in:~0,1!"=="." set "_ok=1"
+set "_n1="
+set "_n2="
+set "_n3="
+set "_n4="
+if defined _ok for /f "tokens=1-4 delims=." %%a in ("!_in!") do (
+  set "_n1=%%a"
+  set "_n2=%%b"
+  set "_n3=%%c"
+  set "_n4=%%d"
 )
+if defined _n4 set "_ok="
+if not defined _n1 set "_ok="
 if not defined _ok (
-  echo   !cErr!Type three names with dots between them, like main.sales.orders - letters, digits, - and _.!c0!
+  echo   !cErr!Type one to three names with dots between them, like main.sales - letters, digits, - and _.!c0!
   call :pause_any
   goto :tb_open_name
 )
-set "TP_NAME=!_in!"
-set "TP_IDX="
-set "TP_BACK=menu"
-goto :tp
+rem Unity Catalog keeps names in lower case
+for %%c in (a b c d e f g h i j k l m n o p q r s t u v w x y z) do set "_in=!_in:%%c=%%c!"
+for /f "tokens=1-3 delims=." %%a in ("!_in!") do (
+  set "_n1=%%a"
+  set "_n2=%%b"
+  set "_n3=%%c"
+)
+if defined _n3 (
+  set "TP_NAME=!_in!"
+  set "TP_IDX="
+  set "TP_BACK=menu"
+  goto :tp
+)
+set "TB_CAT=!_n1!"
+if defined _n2 (
+  set "TB_SCH=!_n2!"
+  set "TB_VIA=name2"
+  goto :tb_tables
+)
+set "TB_VIA=name"
+goto :tb_schemas
+
+rem ---- going up from a schema list or a table list: to the list above it, or back to
+rem      the name prompt when the name skipped that list
+:tb_up_cat
+if "!TB_VIA!"=="name" goto :tb_open_name
+goto :tb_cat_show
+
+:tb_up_sch
+if "!TB_VIA!"=="name2" goto :tb_open_name
+goto :tb_sch_show
 
 rem ---- a list of tables: filter it, open one, or change the retention of several ---
 :tl_show
@@ -1542,7 +1587,7 @@ if "!MENU_KEY!"=="F" goto :tl_filter
 goto :tl_back
 
 :tl_back
-if "!TL_BACK!"=="schemas" goto :tb_sch_show
+if "!TL_BACK!"=="schemas" goto :tb_up_sch
 goto :tables_menu
 
 :tl_open

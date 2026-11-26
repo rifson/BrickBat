@@ -60,7 +60,7 @@ The word can be set off by dots, underscores or dashes, so `ingest_dev` matches 
 
 ## Tables
 
-**D** on the front page opens Tables. Browse catalogs and schemas, search table names in one catalog or all of them, or open a table by its full name, like `main.sales.orders`.
+**D** on the front page opens Tables. Browse catalogs and schemas, search table names in one catalog or all of them, or open something by name. The name can be part of the path: `main` opens that catalog's schemas, `main.sales` the tables in that schema, and `main.sales.orders` the table itself.
 
 In the list of catalogs or schemas, type a number to open one, or part of a name to search the list. When only one name matches, it opens straight away. `*` shows the whole list again, and going back from a schema or a table returns to the list as you left it.
 
