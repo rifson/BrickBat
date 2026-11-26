@@ -15,6 +15,9 @@ A menu for the Databricks CLI in the Windows terminal.
 - Update one key or one person's access in several scopes at once, like dev, qa and prod
 - Favourite scopes, a key press away
 - Compare one scope across dev, qa and prod
+- Browse catalogs and schemas, search tables by name, and see the basics of a table
+- See and change a Delta table's retention, for one table or a whole schema at once
+- A table's history: its files and size, and every action on it, like writes, OPTIMIZE and VACUUM
 - Works with AWS, Azure and Google Cloud workspaces
 
 ## Get started

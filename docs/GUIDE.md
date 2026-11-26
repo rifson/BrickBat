@@ -58,6 +58,41 @@ Press **3** in the Secrets menu, or **E** on a scope. When the scope name contai
 
 The word can be set off by dots, underscores or dashes, so `ingest_dev` matches `ingest_prod` too.
 
+## Tables
+
+**D** on the front page opens Tables. Browse catalogs and schemas, search table names in one catalog or all of them, or open a table by its full name, like `main.sales.orders`.
+
+A schema's tables are listed with their type and their two retention settings. Settings shown in grey are the defaults. Filter the list by name, open a table by its number, or press **R** to change the retention of some or all of the tables in the list.
+
+![The tables in a schema, with their retention](screenshots/tables-list.png)
+
+A table shows its type and format, owner, when it was created and last changed, where its files are, its comment, its columns and whether predictive optimization looks after it. Below that is its retention.
+
+![One table](screenshots/table.png)
+
+### Retention
+
+A Delta table has two retention settings, both table properties:
+
+- **History** (`delta.logRetentionDuration`, 30 days by default) is how far back the table's history goes, for time travel and `DESCRIBE HISTORY`.
+- **Deleted files** (`delta.deletedFileRetentionDuration`, 7 days by default) is how long `VACUUM` keeps data files the table no longer uses.
+
+Time travel needs both the history and the files, so it reaches back as far as the shorter one. Type a number of days for each, leave one blank to keep it, or type **D** to go back to the default. BrickBat shows what changes on each table and changes nothing until you confirm. It warns when deleted files would be kept for less than 7 days, or the history would be shorter than the deleted files.
+
+Views, materialized views, streaming tables and tables that aren't Delta are left out. Pipelines manage their own tables, so set the properties in the pipeline.
+
+### History and files
+
+**H** on a table shows how many files it has now and their size, and its newest versions: when, who, what operation, and that operation's parameters and metrics, like the rows written or the files `VACUUM` deleted. **F** filters by operation, for example `VACUUM` or `TBLPROPERTIES`, and **V** shows everything about one version.
+
+![The history of a table](screenshots/table-history.png)
+
+### The SQL warehouse
+
+Browsing and searching use the Unity Catalog API. Changing retention runs `ALTER TABLE`, and the history runs `DESCRIBE DETAIL` and `DESCRIBE HISTORY`, so those need a SQL warehouse. BrickBat asks for one the first time and remembers it per workspace; **W** in Tables picks another. A stopped warehouse starts for the statement, and BrickBat waits up to five minutes.
+
+You need CAN USE on the warehouse. Changing retention needs you to own the table or have MANAGE on it, and reading its history needs SELECT.
+
 ## Settings
 
 A few settings are at the top of `brickbat.bat`, each with a comment:
@@ -65,6 +100,7 @@ A few settings are at the top of `brickbat.bat`, each with a comment:
 - `SYNC_CLI_DEFAULT=1` makes the profile you switch to the CLI default too. Set it to `0` to leave the CLI default alone.
 - `LOOKUP_LIMIT=20` is how short a list must be before BrickBat offers to look inside its scopes. At most 50.
 - `ENV_WORDS` lists the environment words used when comparing a scope.
+- `HISTORY_LIMIT=30` is how many of a table's newest versions the history shows. At most 200.
 
 Set the environment variable `NO_COLOR=1` to turn colours off.
 
@@ -76,4 +112,4 @@ Set the environment variable `NO_COLOR=1` to turn colours off.
 - **Permissions:** seeing a scope's access needs MANAGE on it, and seeing its keys needs READ.
 - **Token profiles:** Log in signs in with OAuth in the browser, so a profile that used a personal access token switches to OAuth.
 - **Azure Key Vault-backed scopes:** add and delete their secrets in the Key Vault. You can still manage who has access here.
-- **Files:** your last profile and your favourites are kept in `%LOCALAPPDATA%\brickbat`. CLI output (names, never secret values) goes to `%TEMP%` and is deleted when you quit with **Q**.
+- **Files:** your last profile, your favourites and the SQL warehouse picked per workspace are kept in `%LOCALAPPDATA%\brickbat`. CLI output (names, never secret values) goes to `%TEMP%` and is deleted when you quit with **Q**.
