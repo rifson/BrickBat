@@ -346,7 +346,7 @@ screens['table'] = [
 const hist = (v, ts, op, who, detail) => {
   const maint = /VACUUM|OPTIMIZE|TBLPROPERTIES|RESTORE/.test(op);
   return [
-    line(' ', k(L(String(v), 9)), '  ', ts, '  ', maint ? wn(P(op, 26)) : P(op, 26), ' ', d(who)),
+    line(' ', k(L(String(v), 9)), '  ', ts, '  ', maint ? wn(P(op, 34)) : P(op, 34), ' ', d(who)),
     ...(detail ? [line('             ', d(detail))] : []),
   ];
 };
@@ -357,7 +357,7 @@ screens['table-history'] = [
   line('  ', d('Retention    '), 'history 90 days, deleted files 14 days  ', d('older versions leave the history, and')),
   line('  ', d('             VACUUM deletes the files they used once those are older than the deleted-file retention')),
   line(),
-  line(d('   Version  When, UTC         Operation                  By')),
+  line(d('   Version  When, UTC         Operation                          By')),
   ...hist(2218, '2026-11-25 22:40', 'MERGE', 'etl-orders@example.com',
     'predicate=[(target.order_id = source.order_id)]   numTargetRowsInserted=412   numTargetRowsUpdated=37   numOutputRows=449'),
   ...hist(2217, '2026-11-25 21:40', 'MERGE', 'etl-orders@example.com',

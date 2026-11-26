@@ -1870,7 +1870,7 @@ echo(
 if "!RR_N!"=="0" (
   echo   !cDim!No versions in the history.!c0!
 ) else (
-  echo    !cDim!Version  When, UTC         Operation                  By!c0!
+  echo    !cDim!Version  When, UTC         Operation                          By!c0!
   set "_shown=0"
   for /l %%r in (1,1,!RR_N!) do call :hist_row %%r
 )
@@ -3500,7 +3500,7 @@ set "_num=         !_hv!"
 set "_oc="
 for %%w in (VACUUM OPTIMIZE TBLPROPERTIES RESTORE) do if not "!_hop:%%w=!"=="!_hop!" set "_oc=!cWarn!"
 set "_op=!_hop!"
-call :pad _op 26
+call :pad _op 34
 echo  !cKey!!_num:~-9!!c0!  !_ts!  !_oc!!_op!!c0! !cDim!!_hu!!c0!
 call :json_flat _hpa
 set "_line=!_jf!"
@@ -3550,7 +3550,8 @@ set "_jf=!_jf:~1,-1!"
 if not defined _jf exit /b 0
 set "_jf=!_jf:":"==!"
 set "_jf=!_jf:":==!"
-set "_jf=!_jf:,"=|!"
+rem The | is escaped: the quote in the search text ends the quoted part of this line
+set "_jf=!_jf:,"=^|!"
 set "_jf=!_jf:"=!"
 exit /b 0
 
