@@ -62,6 +62,8 @@ The word can be set off by dots, underscores or dashes, so `ingest_dev` matches 
 
 **D** on the front page opens Tables. Browse catalogs and schemas, search table names in one catalog or all of them, or open a table by its full name, like `main.sales.orders`.
 
+In the list of catalogs or schemas, type a number to open one, or part of a name to search the list. When only one name matches, it opens straight away. `*` shows the whole list again, and going back from a schema or a table returns to the list as you left it.
+
 A schema's tables are listed with their type and their two retention settings. Settings shown in grey are the defaults. Filter the list by name, open a table by its number, or press **R** to change the retention of some or all of the tables in the list.
 
 ![The tables in a schema, with their retention](screenshots/tables-list.png)

@@ -1334,18 +1334,23 @@ if errorlevel 1 (
   call :pause_any
   goto :tables_menu
 )
-call :screen "Catalogs in !DBX_PROFILE!"
-echo(
 if "!CA_N!"=="0" (
+  echo(
   echo   No catalogs, or you are not allowed to see any.
   call :pause_any
   goto :tables_menu
 )
-for /l %%i in (1,1,!CA_N!) do call :catalog_row %%i
+set "CA_FILTER="
+call :match_list CA
+:tb_cat_show
+call :screen "Catalogs in !DBX_PROFILE!"
 echo(
-call :pick_number !CA_N! "   Catalog number (blank = back): "
-if not defined PICK goto :tables_menu
-for %%i in (!PICK!) do set "TB_CAT=!CA_NAME_%%i!"
+for /l %%i in (1,1,!CA_N!) do if defined CA_V_%%i call :catalog_row %%i
+call :list_footer CA catalogs
+call :pick_or_filter CA "Catalog"
+if "!PF_DO!"=="back" goto :tables_menu
+if "!PF_DO!"=="show" goto :tb_cat_show
+set "TB_CAT=!CA_NAME_%PICK%!"
 
 :tb_schemas
 call :screen "Schemas in !TB_CAT!"
@@ -1356,20 +1361,25 @@ if errorlevel 1 (
   echo(
   call :show_err tables
   call :pause_any
-  goto :tb_catalogs
+  goto :tb_cat_show
 )
-call :screen "Schemas in !TB_CAT!"
-echo(
 if "!SH_N!"=="0" (
+  echo(
   echo   No schemas in !TB_CAT! that you can see.
   call :pause_any
-  goto :tb_catalogs
+  goto :tb_cat_show
 )
-for /l %%i in (1,1,!SH_N!) do call :schema_row %%i
+set "SH_FILTER="
+call :match_list SH
+:tb_sch_show
+call :screen "Schemas in !TB_CAT!"
 echo(
-call :pick_number !SH_N! "   Schema number (blank = back): "
-if not defined PICK goto :tb_catalogs
-for %%i in (!PICK!) do set "TB_SCH=!SH_NAME_%%i!"
+for /l %%i in (1,1,!SH_N!) do if defined SH_V_%%i call :schema_row %%i
+call :list_footer SH schemas
+call :pick_or_filter SH "Schema"
+if "!PF_DO!"=="back" goto :tb_cat_show
+if "!PF_DO!"=="show" goto :tb_sch_show
+set "TB_SCH=!SH_NAME_%PICK%!"
 call :screen "Tables in !TB_CAT!.!TB_SCH!"
 echo(
 echo   !cDim!Loading the tables and their retention...!c0!
@@ -1378,13 +1388,13 @@ if errorlevel 1 (
   echo(
   call :show_err tables
   call :pause_any
-  goto :tb_schemas
+  goto :tb_sch_show
 )
 if "!TL_N!"=="0" (
   echo(
   echo   No tables in !TB_CAT!.!TB_SCH! that you can see.
   call :pause_any
-  goto :tb_schemas
+  goto :tb_sch_show
 )
 set "TL_TITLE=Tables in !TB_CAT!.!TB_SCH!"
 set "TL_FILTER="
@@ -1532,7 +1542,7 @@ if "!MENU_KEY!"=="F" goto :tl_filter
 goto :tl_back
 
 :tl_back
-if "!TL_BACK!"=="schemas" goto :tb_schemas
+if "!TL_BACK!"=="schemas" goto :tb_sch_show
 goto :tables_menu
 
 :tl_open
@@ -2640,6 +2650,78 @@ rem  SUBROUTINES - tables: catalogs, schemas, tables
 rem  The CLI writes JSON with two spaces per level, so a key's indent says which
 rem  object it belongs to: in a list, a table's own keys are four spaces in.
 rem ============================================================================
+:match_list
+rem %1 = CA or SH, with its filter in CA_FILTER or SH_FILTER -> %1_V_i set for the names that
+rem contain it, ignoring case, %1_M = how many, %1_LAST = the last of them
+set "%~1_M=0"
+set "%~1_LAST="
+set "_flt=!%~1_FILTER!"
+for /l %%i in (1,1,!%~1_N!) do (
+  set "%~1_V_%%i="
+  set "_x=!%~1_NAME_%%i!"
+  set "_hit=1"
+  if defined _flt call :name_has _x
+  if defined _hit (
+    set "%~1_V_%%i=1"
+    set /a %~1_M+=1
+    set "%~1_LAST=%%i"
+  )
+)
+exit /b 0
+
+:name_has
+rem %1 = variable, _flt = text without special characters -> _hit cleared when the value
+rem doesn't contain it
+if "!%~1:%_flt%=!"=="!%~1!" set "_hit="
+exit /b 0
+
+:list_footer
+rem %1 = CA or SH, %2 = what the list holds. How many are shown, under the filter
+echo(
+if defined %~1_FILTER (
+  echo   !cDim!Filter: !%~1_FILTER!  -  !%~1_M! of !%~1_N! %~2 shown!c0!
+) else (
+  echo   !cDim!!%~1_N! %~2!c0!
+)
+if "!%~1_M!"=="0" echo   !cDim!No names contain !%~1_FILTER!.!c0!
+echo(
+exit /b 0
+
+:pick_or_filter
+rem %1 = CA or SH, %2 = what to ask for. A number opens that entry, other text filters the
+rem names, and a filter with one match opens it -> PF_DO = open with PICK, show or back
+set "PF_DO=back"
+set "PICK="
+set "_in="
+set /p "_in=!c0!   %~2 number, or part of a name to search (* = all, blank = back): "
+if not defined _in exit /b 0
+set "_in=!_in:"=!"
+call :trim_var _in
+if not defined _in exit /b 0
+set "PF_DO=show"
+if "!_in!"=="*" (
+  set "%~1_FILTER="
+  call :match_list %~1
+  exit /b 0
+)
+call :is_index "!_in!" !%~1_N!
+if defined PICK (
+  set "PF_DO=open"
+  exit /b 0
+)
+call :bad_chars _in ""
+if not errorlevel 1 (
+  echo   !cErr!Search with letters, digits, - _ and . only.!c0!
+  call :pause_any
+  exit /b 0
+)
+set "%~1_FILTER=!_in!"
+call :match_list %~1
+if not "!%~1_M!"=="1" exit /b 0
+set "PICK=!%~1_LAST!"
+set "PF_DO=open"
+exit /b 0
+
 :load_catalogs
 rem -> CA_N, CA_NAME_i, CA_TYPE_i - one call
 set "CA_N=0"
