@@ -959,9 +959,16 @@ if /i "!SCOPE_TYPE!"=="AZURE_KEYVAULT" (
   call :pause_any
   goto :scope_page_show
 )
-echo   Key names may use letters, digits, - _ and . only. An existing key gets a new value.
+if "!SE_N!"=="0" (
+  echo   Key names may use letters, digits, - _ and . only. An existing key gets a new value.
+  set "_ask=Key"
+) else (
+  echo   Type a secret's number to give it a new value, or a new key name to add one.
+  echo   !cDim!Key names may use letters, digits, - _ and . only.!c0!
+  set "_ask=Secret number or new key"
+)
 set "KEY="
-set /p "KEY=!c0!   Key (blank = back): "
+set /p "KEY=!c0!   !_ask! (blank = back): "
 if not defined KEY goto :scope_page_show
 set "KEY=!KEY:"=!"
 if not defined KEY goto :scope_page_show
@@ -973,9 +980,25 @@ if not errorlevel 1 (
   call :pause_any
   goto :scope_page_show
 )
+rem A number from the SECRETS list picks that secret
+set "PICK="
+for /l %%i in (1,1,!SE_N!) do if "!KEY!"=="%%i" set "PICK=%%i"
+if defined PICK for %%i in (!PICK!) do set "KEY=!SE_NAME_%%i!"
 set "_exists="
 for /l %%i in (1,1,!SE_N!) do if /i "!SE_NAME_%%i!"=="!KEY!" set "_exists=1"
-if defined _exists echo   !cWarn!!KEY! already exists in !SP! - its value will be replaced.!c0!
+if defined _exists (
+  echo   !cWarn!!KEY! already exists in !SP! - its value will be replaced.!c0!
+  goto :secret_put_how
+)
+rem Only digits but no such number in the list: far more likely a slip than a new key named like that
+call :only_digits KEY
+if errorlevel 1 goto :secret_put_new
+echo   !cWarn!There is no secret number !KEY! here.!c0! Add a new key called !KEY!?
+call :confirm
+if not defined CONFIRMED goto :scope_page_show
+:secret_put_new
+if not defined SE_ERR echo   !cOk!!KEY! is a new key in !SP!.!c0!
+:secret_put_how
 echo(
 echo   !cKey![T]!c0! Type or paste the value - hidden, one line only
 echo   !cKey![F]!c0! Read the value from a file - for multi-line values like JSON keys or certificates
@@ -1045,14 +1068,39 @@ if defined AC_ERR (
   call :pause_any
   goto :scope_page_show
 )
-echo   Who should get access? A user e-mail, a group name or a service principal's application ID.
+if "!AC_N!"=="0" (
+  echo   Who should get access? A user e-mail, a group name or a service principal's application ID.
+  set "_ask=Principal"
+) else (
+  echo   Type an entry's number to change its access, or who should get access: a user e-mail,
+  echo   a group name or a service principal's application ID.
+  set "_ask=Entry number or principal"
+)
 echo   !cDim!users means everyone in the workspace. Existing access for the same principal is replaced.!c0!
 set "PRIN="
-set /p "PRIN=!c0!   Principal (blank = back): "
+set /p "PRIN=!c0!   !_ask! (blank = back): "
 if not defined PRIN goto :scope_page_show
 set "PRIN=!PRIN:"=!"
 call :trim_var PRIN
 if not defined PRIN goto :scope_page_show
+rem A number from the ACCESS list picks that entry. Compared here, not passed to a call,
+rem so ! ^ % in a typed name stay as typed
+set "PICK="
+for /l %%i in (1,1,!AC_N!) do if "!PRIN!"=="%%i" set "PICK=%%i"
+if defined PICK (
+  for %%i in (!PICK!) do (
+    set "PRIN=!AC_PRIN_%%i!"
+    echo   !cHead!!AC_PRIN_%%i!!c0!  !cDim!has !AC_PERM_%%i! now!c0!
+  )
+  goto :acl_put_perm
+)
+rem Only digits but no such number in the list: far more likely a slip than a principal named like that
+call :only_digits PRIN
+if errorlevel 1 goto :acl_put_perm
+echo   !cWarn!There is no access entry number !PRIN! here.!c0! Give access to a principal called !PRIN!?
+call :confirm
+if not defined CONFIRMED goto :scope_page_show
+:acl_put_perm
 echo(
 echo   !cKey![R]!c0! READ     read secrets and list the keys
 echo   !cKey![W]!c0! WRITE    READ, plus add, update and delete secrets
@@ -1770,6 +1818,14 @@ rem option by the CLI). eol is a delimiter, so no line is skipped as a comment.
 if "!%~1:~0,1!"=="-" exit /b 0
 for /f "eol=- delims=abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._-%~2" %%x in ("!%~1!") do exit /b 0
 exit /b 1
+
+:only_digits
+rem %1 = variable name. errorlevel 0 when its value is digits only. The digits are removed
+rem from a copy, so no character in the value can be read as a FOR option or skip a line
+set "_nd=!%~1!"
+for %%d in (0 1 2 3 4 5 6 7 8 9) do if defined _nd set "_nd=!_nd:%%d=!"
+if defined _nd exit /b 1
+exit /b 0
 
 :is_guid
 rem %1 = text. errorlevel 0 when it looks like an application ID: 8-4-4-4-12 hex digits
