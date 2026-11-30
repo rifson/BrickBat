@@ -32,7 +32,7 @@ When a list is down to 20 scopes or fewer, you can look inside them: **V** shows
 
 ![A search in every environment, filtered by name](screenshots/scope-filter.png)
 
-A scope shows its keys and who has access. Add, update or delete secrets, grant, change or remove access, or delete the scope. Secret values are never shown. For a multi-line value, like a JSON key, read it from a file.
+A scope shows its keys and who has access. Add, update or delete secrets, grant, change or remove access, or delete the scope. To give a secret a new value, press **A** and type its number in the list. **G** takes the number of an access entry the same way. Type a name instead to add a new key or principal. Secret values are never shown. For a multi-line value, like a JSON key, read it from a file.
 
 ![One scope](screenshots/scope.png)
 
