@@ -24,7 +24,7 @@ const line = (...parts) => parts.map((p) => (typeof p === 'string' ? { c: '', t:
 const CURSOR = { c: 'cursor', t: '' };
 
 // ---- fictional environment --------------------------------------------------
-const VER = 'v1.1.0', CLI = 'CLI v0.298.0';
+const VER = 'v1.2.0', CLI = 'CLI v0.298.0';
 const USER = 'jane.doe@example.com';
 const PROFILES = [
   { name: 'dev', host: 'https://acme-dev.cloud.databricks.com', ok: true, def: true },
@@ -84,8 +84,9 @@ screens['front-page'] = [
   ...PROFILES.map((p, i) => profileRow(p, i)),
   line(),
   line('  ', k('[S]'), ' Secrets          ', k('[P]'), ' Switch profile    ', k('[T]'), ' Terminal with this profile'),
-  line('  ', k('[L]'), ' Log in again     ', k('[N]'), ' New profile       ', k('[W]'), ' Open workspace in browser'),
-  line('  ', k('[O]'), ' Log out          ', k('[I]'), ' Info and update   ', k('[R]'), ' Refresh   ', k('[Q]'), ' Quit'),
+  line('  ', k('[D]'), ' Tables           ', k('[N]'), ' New profile       ', k('[W]'), ' Open workspace in browser'),
+  line('  ', k('[L]'), ' Log in again     ', k('[O]'), ' Log out           ', k('[I]'), ' Info and update'),
+  line('  ', k('[R]'), ' Refresh          ', k('[Q]'), ' Quit'),
   line(),
   ...choose(),
 ];
@@ -279,6 +280,105 @@ screens['terminal'] = [
   ...FILTERED.map((n) => line(P(n, 29), 'DATABRICKS')),
   line(),
   [...PS(''), CURSOR],
+];
+
+// ---- tables -------------------------------------------------------------------
+const ret = (v, def) => (v ? P(v, 13) : d(P(`${def} days`, 13)));
+const tableRow = (i, name, type, log, del, why) => line(' ', k(L(String(i), 4)), '  ', P(name, 52), ' ', P(type, 10), ' ',
+  ...(why ? [d(why)] : [ret(log, 30), ' ', ret(del, 7)]));
+screens['tables-list'] = [
+  ...screen('Tables in main.sales'),
+  line(),
+  line('  ', d('     ' + P('Table', 53) + P('Type', 11) + P('History', 14) + 'Deleted files')),
+  tableRow(1, 'main.sales.customers', 'MANAGED', '', ''),
+  tableRow(2, 'main.sales.daily_revenue', 'MAT VIEW', '', '', 'materialized view'),
+  tableRow(3, 'main.sales.order_events', 'STREAMING', '', '', 'streaming table'),
+  tableRow(4, 'main.sales.order_lines', 'MANAGED', '90 days', '14 days'),
+  tableRow(5, 'main.sales.orders', 'MANAGED', '90 days', '14 days'),
+  tableRow(6, 'main.sales.orders_raw_csv', 'EXTERNAL', '', '', 'CSV table, not Delta'),
+  tableRow(7, 'main.sales.payments', 'MANAGED', '', ''),
+  tableRow(8, 'main.sales.refunds', 'EXTERNAL', '', '7 days'),
+  tableRow(9, 'main.sales.top_customers_v', 'VIEW', '', '', 'view'),
+  line(),
+  line('  ', d('9 tables')),
+  line(),
+  line('  ', k('[O]'), ' Open a table     ', k('[F]'), ' Filter by name     ', k('[B]'), ' Back'),
+  line('  ', k('[R]'), ' Change the retention of some or all of them'),
+  line(),
+  line('   Choose: R'),
+  line(),
+  line('  ', d('History is how far back time travel and DESCRIBE HISTORY reach. Deleted files is how')),
+  line('  ', d('long VACUUM keeps files the table no longer uses. Defaults: 30 and 7 days. Time travel')),
+  line('  ', d('needs both the history and the files, so it reaches back as far as the shorter one.')),
+  line(),
+  line('   History in days (blank = keep, D = default): 90'),
+  line('   Deleted files in days (blank = keep, D = default): 14'),
+  line(),
+  line('   Table numbers from the list, separated by spaces (A = all, blank = back): A'),
+  line('  ', d('Left out 4 - views, pipeline tables and tables that are not Delta.')),
+];
+
+screens['table'] = [
+  ...screen('Table main.sales.orders'),
+  line(),
+  line('  ', d('Table        '), h('main.sales.orders')),
+  line('  ', d('Type         '), 'MANAGED  ', d('·'), '  DELTA'),
+  line('  ', d('Owner        '), 'sales-data-engineers'),
+  line('  ', d('Created      '), '2025-03-14 09:12 UTC  ', d('by jane.doe@example.com')),
+  line('  ', d('Updated      '), '2026-11-25 22:40 UTC  ', d('by etl-orders@example.com')),
+  line('  ', d('Location     '), 's3://acme-uc-dev/metastore/1f0c/tables/8a2e41c7'),
+  line('  ', d('Comment      '), 'One row per order, loaded hourly from the shop'),
+  line('  ', d('Columns      '), '14  ', d('C lists them')),
+  line('  ', d('Maintenance  '), 'predictive optimization on  ', d('Databricks runs VACUUM on it, using the retention below')),
+  line(),
+  line('  ', h('RETENTION')),
+  line('  ', d('History        '), P('90 days', 10), d(P('', 9) + 'time travel and DESCRIBE HISTORY reach back this far')),
+  line('  ', d('Deleted files  '), P('14 days', 10), d(P('', 9) + 'VACUUM keeps files the table no longer uses this long')),
+  line('  ', d('Table properties delta.logRetentionDuration and delta.deletedFileRetentionDuration.')),
+  line(),
+  line('  ', k('[R]'), ' Change retention           ', k('[H]'), ' History and files - every action on the table'),
+  line('  ', k('[C]'), ' Show the columns           ', k('[W]'), ' Open in Catalog Explorer'),
+  line('  ', k('[L]'), ' Reload                     ', k('[B]'), ' Back'),
+  line(),
+  ...choose(),
+];
+
+const hist = (v, ts, op, who, detail) => {
+  const maint = /VACUUM|OPTIMIZE|TBLPROPERTIES|RESTORE/.test(op);
+  return [
+    line(' ', k(L(String(v), 9)), '  ', ts, '  ', maint ? wn(P(op, 34)) : P(op, 34), ' ', d(who)),
+    ...(detail ? [line('             ', d(detail))] : []),
+  ];
+};
+screens['table-history'] = [
+  ...screen('History of main.sales.orders'),
+  line(),
+  line('  ', d('Files now    '), '1284 files, 38.6 GB  ', d('last change'), ' 2026-11-25 22:40 UTC'),
+  line('  ', d('Retention    '), 'history 90 days, deleted files 14 days  ', d('older versions leave the history, and')),
+  line('  ', d('             VACUUM deletes the files they used once those are older than the deleted-file retention')),
+  line(),
+  line(d('   Version  When, UTC         Operation                          By')),
+  ...hist(2218, '2026-11-25 22:40', 'MERGE', 'etl-orders@example.com',
+    'predicate=[(target.order_id = source.order_id)]   numTargetRowsInserted=412   numTargetRowsUpdated=37   numOutputRows=449'),
+  ...hist(2217, '2026-11-25 21:40', 'MERGE', 'etl-orders@example.com',
+    'predicate=[(target.order_id = source.order_id)]   numTargetRowsInserted=388   numTargetRowsUpdated=21   numOutputRows=409'),
+  ...hist(2216, '2026-11-25 04:02', 'VACUUM END', 'predictive-optimization',
+    'status=COMPLETED   numDeletedFiles=316   numVacuumedDirectories=1'),
+  ...hist(2215, '2026-11-25 04:00', 'VACUUM START', 'predictive-optimization',
+    'retentionCheckEnabled=true   defaultRetentionMillis=1209600000   numFilesToDelete=316   sizeOfDataToDelete=9.4e9'),
+  ...hist(2214, '2026-11-25 03:31', 'OPTIMIZE', 'predictive-optimization',
+    'predicate=[]   auto=true   zOrderBy=[]   numRemovedFiles=288   numAddedFiles=12   numRemovedBytes=8803162112'),
+  ...hist(2213, '2026-11-24 16:05', 'SET TBLPROPERTIES', 'jane.doe@example.com',
+    'properties={delta.logRetentionDuration:interval 90 days,delta.deletedFileRetentionDuration:interval 14 days}'),
+  ...hist(2212, '2026-11-24 15:40', 'DELETE', 'jane.doe@example.com',
+    'predicate=[(order_date < 2019-01-01)]   numDeletedRows=18204   numRemovedFiles=31   numAddedFiles=4'),
+  line(),
+  line('  ', d('The last 30 versions, newest first. HISTORY_LIMIT at the top of brickbat.bat sets how many.')),
+  line(),
+  line('  ', k('[V]'), ' Everything about one version     ', k('[F]'), ' Filter by operation, like VACUUM'),
+  line('  ', k('[R]'), ' Read again                       ', k('[B]'), ' Back'),
+  line(),
+  ...choose(),
 ];
 
 // ---- page -------------------------------------------------------------------

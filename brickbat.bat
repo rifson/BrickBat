@@ -7,6 +7,8 @@ rem  * Front page with the login status of every profile
 rem  * Log in, log out, switch or add a profile
 rem  * Secret scopes: list, search, favourites, compare across environments,
 rem    edit secrets and manage access
+rem  * Tables: browse catalogs and schemas, search tables, see the basics of a
+rem    table, and change its retention - one table or several at once
 rem
 rem  Needs Windows 10 or 11. Double-click it or run it from a terminal - it
 rem  works from any folder, and offers to install the Databricks CLI if missing.
@@ -15,7 +17,7 @@ rem
 rem  Unofficial - not affiliated with or endorsed by Databricks, Inc.
 rem  MIT licence, see LICENSE.
 rem ============================================================================
-set "BB_VERSION=1.1.0"
+set "BB_VERSION=1.2.0"
 
 rem ---- settings ----------------------------------------------------------------
 rem  SYNC_CLI_DEFAULT=1 : switching profile here also runs databricks auth switch,
@@ -32,6 +34,11 @@ rem  ENV_WORDS : words that mark the environment inside scope names, like the de
 rem              in analytics.dev.secrets or analytics_dev. To find a scope in the
 rem              other environments, that word is swapped for each of these.
 set "ENV_WORDS=dev test tst qa uat stg stage staging preprod prod prd"
+rem  HISTORY_LIMIT : how many of the newest versions the history of a table shows.
+rem                  DESCRIBE HISTORY reads them in one SQL statement. Capped at 200.
+set "HISTORY_LIMIT=30"
+if !HISTORY_LIMIT! gtr 200 set "HISTORY_LIMIT=200"
+if !HISTORY_LIMIT! lss 1 set "HISTORY_LIMIT=1"
 
 rem ---- the workspace comes from the profile only -------------------------------
 rem  BrickBat picks the workspace with -p. The CLI lets DATABRICKS_HOST, DATABRICKS_TOKEN
@@ -75,6 +82,7 @@ set "STATE_DIR=!LOCALAPPDATA!\brickbat"
 if not exist "!STATE_DIR!\" mkdir "!STATE_DIR!" >nul 2>&1
 set "STATE_FILE=!STATE_DIR!\last_profile.txt"
 set "FAV_FILE=!STATE_DIR!\favourites.txt"
+set "WH_FILE=!STATE_DIR!\warehouses.txt"
 set "TMPBASE=!TEMP!\brickbat_!RANDOM!!RANDOM!"
 set "OUTF=!TMPBASE!_out.txt"
 set "ERRF=!TMPBASE!_err.txt"
@@ -84,6 +92,7 @@ set "SORTF=!TMPBASE!_sort.txt"
 set "VISF=!TMPBASE!_vis.txt"
 set "FAVTMP=!TMPBASE!_fav.txt"
 set "PRINF=!TMPBASE!_prin.txt"
+set "REQF=!TMPBASE!_req.json"
 
 rem ---- is the Databricks CLI installed, and is it the new one? -----------------
 set "CLI_VER="
@@ -127,11 +136,13 @@ goto :main_none
 
 :main_in
 echo   !cKey![S]!c0! Secrets          !cKey![P]!c0! Switch profile    !cKey![T]!c0! Terminal with this profile
-echo   !cKey![L]!c0! Log in again     !cKey![N]!c0! New profile       !cKey![W]!c0! Open workspace in browser
-echo   !cKey![O]!c0! Log out          !cKey![I]!c0! Info and update   !cKey![R]!c0! Refresh   !cKey![Q]!c0! Quit
+echo   !cKey![D]!c0! Tables           !cKey![N]!c0! New profile       !cKey![W]!c0! Open workspace in browser
+echo   !cKey![L]!c0! Log in again     !cKey![O]!c0! Log out           !cKey![I]!c0! Info and update
+echo   !cKey![R]!c0! Refresh          !cKey![Q]!c0! Quit
 echo(
-call :menu SPTLNWOIRQ
+call :menu SDPTLNWOIRQ
 if "!MENU_KEY!"=="S" goto :secrets_menu
+if "!MENU_KEY!"=="D" goto :tables_menu
 if "!MENU_KEY!"=="P" goto :switch_profile
 if "!MENU_KEY!"=="T" goto :open_terminal
 if "!MENU_KEY!"=="L" goto :do_login
@@ -330,7 +341,8 @@ echo   !cDim!BrickBat          !c0!v!BB_VERSION!
 echo   !cDim!Databricks CLI    !c0!!CLI_VER!
 echo   !cDim!Profiles file     !c0!!_cfg!
 echo   !cDim!Favourites        !c0!!FAV_FILE!
-echo   !cDim!Settings          !c0!SYNC_CLI_DEFAULT=!SYNC_CLI_DEFAULT!  LOOKUP_LIMIT=!LOOKUP_LIMIT!
+echo   !cDim!SQL warehouses    !c0!!WH_FILE!
+echo   !cDim!Settings          !c0!SYNC_CLI_DEFAULT=!SYNC_CLI_DEFAULT!  LOOKUP_LIMIT=!LOOKUP_LIMIT!  HISTORY_LIMIT=!HISTORY_LIMIT!
 echo   !cDim!                  !c0!ENV_WORDS=!ENV_WORDS!
 echo   !cDim!                  change them at the top of brickbat.bat!c0!
 if not defined DBX_PROFILE goto :info_menu
@@ -1314,6 +1326,706 @@ if "!CMP_BACK!"=="scope" goto :scope_page
 goto :secrets_menu
 
 rem ============================================================================
+rem  TABLES - browse, search, the basics of a table, and its retention
+rem ============================================================================
+:tables_menu
+if "!DBX_KIND!"=="account" (
+  call :screen "Tables"
+  echo(
+  echo   !cWarn!!DBX_PROFILE! is an account console profile.!c0! Tables live in workspaces,
+  echo   so switch to a workspace profile first.
+  call :pause_any
+  goto :main
+)
+call :screen "Tables"
+call :wh_load
+echo(
+echo   !cDim!Tables are named catalog.schema.table. Retention is set per Delta table, in two table!c0!
+echo   !cDim!properties: how far back its history goes, and how long VACUUM keeps files it no longer uses.!c0!
+echo(
+echo   !cKey![1]!c0! Browse catalogs and schemas in !cHead!!DBX_PROFILE!!c0!
+echo   !cKey![2]!c0! Search tables by name
+echo   !cKey![3]!c0! Open by name - a catalog, a schema or a table
+echo   !cKey![W]!c0! Pick the SQL warehouse that runs retention changes
+echo   !cKey![B]!c0! Back
+echo(
+echo   !cDim!SQL WAREHOUSE!c0!
+if defined WH_ID (
+  echo   !WH_NAME!  !cDim!!WH_ID!!c0!
+) else (
+  echo   !cDim!  None picked yet - BrickBat asks for one the first time you change retention.!c0!
+)
+echo(
+echo   !cDim!Browsing and searching need no warehouse. A retention change runs ALTER TABLE on it,!c0!
+echo   !cDim!and a stopped warehouse starts for that.!c0!
+echo(
+call :menu 123WB
+if "!MENU_KEY!"=="1" goto :tb_catalogs
+if "!MENU_KEY!"=="2" goto :tb_search
+if "!MENU_KEY!"=="3" goto :tb_open_name
+if "!MENU_KEY!"=="W" goto :tb_warehouse
+goto :main
+
+:tb_warehouse
+call :wh_pick
+goto :tables_menu
+
+rem ---- browse: catalogs, then schemas, then the tables of one schema - one call each
+:tb_catalogs
+set "TB_VIA=browse"
+call :screen "Catalogs in !DBX_PROFILE!"
+echo(
+echo   !cDim!Loading catalogs...!c0!
+call :load_catalogs
+if errorlevel 1 (
+  echo(
+  call :show_err tables
+  call :pause_any
+  goto :tables_menu
+)
+if "!CA_N!"=="0" (
+  echo(
+  echo   No catalogs, or you are not allowed to see any.
+  call :pause_any
+  goto :tables_menu
+)
+set "CA_FILTER="
+call :match_list CA
+:tb_cat_show
+call :screen "Catalogs in !DBX_PROFILE!"
+echo(
+for /l %%i in (1,1,!CA_N!) do if defined CA_V_%%i call :catalog_row %%i
+call :list_footer CA catalogs
+call :pick_or_filter CA "Catalog"
+if "!PF_DO!"=="back" goto :tables_menu
+if "!PF_DO!"=="show" goto :tb_cat_show
+set "TB_CAT=!CA_NAME_%PICK%!"
+
+:tb_schemas
+call :screen "Schemas in !TB_CAT!"
+echo(
+echo   !cDim!Loading schemas...!c0!
+call :load_schemas "!TB_CAT!"
+if errorlevel 1 (
+  echo(
+  call :show_err tables
+  call :pause_any
+  goto :tb_up_cat
+)
+if "!SH_N!"=="0" (
+  echo(
+  echo   No schemas in !TB_CAT! that you can see.
+  call :pause_any
+  goto :tb_up_cat
+)
+set "SH_FILTER="
+call :match_list SH
+:tb_sch_show
+call :screen "Schemas in !TB_CAT!"
+echo(
+for /l %%i in (1,1,!SH_N!) do if defined SH_V_%%i call :schema_row %%i
+call :list_footer SH schemas
+call :pick_or_filter SH "Schema"
+if "!PF_DO!"=="back" goto :tb_up_cat
+if "!PF_DO!"=="show" goto :tb_sch_show
+set "TB_SCH=!SH_NAME_%PICK%!"
+:tb_tables
+call :screen "Tables in !TB_CAT!.!TB_SCH!"
+echo(
+echo   !cDim!Loading the tables and their retention...!c0!
+call :load_tables "!TB_CAT!" "!TB_SCH!"
+if errorlevel 1 (
+  echo(
+  call :show_err tables
+  call :pause_any
+  goto :tb_up_sch
+)
+if "!TL_N!"=="0" (
+  echo(
+  echo   No tables in !TB_CAT!.!TB_SCH! that you can see.
+  call :pause_any
+  goto :tb_up_sch
+)
+set "TL_TITLE=Tables in !TB_CAT!.!TB_SCH!"
+set "TL_FILTER="
+set "TL_BACK=schemas"
+goto :tl_show
+
+rem ---- search table names - one call per catalog -----------------------------------
+:tb_search
+call :screen "Search tables by name"
+echo(
+echo   !cDim!Finds tables, views and other objects whose name contains what you type.!c0!
+set "Q_TAB="
+set /p "Q_TAB=!c0!   Table name contains (blank = back): "
+if not defined Q_TAB goto :tables_menu
+set "Q_TAB=!Q_TAB:"=!"
+if not defined Q_TAB goto :tables_menu
+set "Q_TAB=!Q_TAB: =!"
+if not defined Q_TAB goto :tables_menu
+call :bad_chars Q_TAB ""
+if errorlevel 1 if "!Q_TAB:.=!"=="!Q_TAB!" goto :tb_search_cat
+echo   !cErr!Type part of the table name only - letters, digits, - and _, without dots.!c0!
+call :pause_any
+goto :tb_search
+:tb_search_cat
+rem Unity Catalog keeps names in lower case
+for %%c in (a b c d e f g h i j k l m n o p q r s t u v w x y z) do set "Q_TAB=!Q_TAB:%%c=%%c!"
+echo(
+echo   !cDim!Searching every catalog costs one call per catalog.!c0!
+set "Q_CAT="
+set /p "Q_CAT=!c0!   Only in catalog (blank = every catalog): "
+if defined Q_CAT set "Q_CAT=!Q_CAT:"=!"
+if defined Q_CAT set "Q_CAT=!Q_CAT: =!"
+if defined Q_CAT (
+  call :bad_chars Q_CAT ""
+  if not errorlevel 1 (
+    echo   !cErr!Catalog names here may use letters, digits, - and _ only.!c0!
+    call :pause_any
+    goto :tb_search
+  )
+)
+echo(
+echo   !cDim!Searching...!c0!
+set "TL_N=0"
+set "_tskipis=1"
+set "_tk="
+if defined Q_CAT goto :tb_search_one
+call :load_catalogs
+if errorlevel 1 (
+  set "_tskipis="
+  echo(
+  call :show_err tables
+  call :pause_any
+  goto :tables_menu
+)
+for /l %%i in (1,1,!CA_N!) do call :tl_add_catalog "!CA_NAME_%%i!"
+goto :tb_search_done
+:tb_search_one
+call :tl_add_catalog "!Q_CAT!"
+:tb_search_done
+set "_tskipis="
+if not "!TL_N!"=="0" goto :tb_search_found
+echo(
+echo   No table names contain !Q_TAB!.
+call :pause_any
+goto :tables_menu
+:tb_search_found
+set "TL_TITLE=Tables matching !Q_TAB!"
+if defined Q_CAT set "TL_TITLE=Tables in !Q_CAT! matching !Q_TAB!"
+set "TL_FILTER="
+set "TL_BACK=menu"
+if not "!TL_N!"=="1" goto :tl_show
+set "TP_NAME=!TL_NAME_1!"
+set "TP_IDX=1"
+set "TP_BACK=menu"
+goto :tp
+
+rem ---- open a table by its full name - one call ---------------------------------
+:tb_open_name
+call :screen "Open by name"
+echo(
+echo   Type as much of the name as you know: a catalog, catalog.schema or catalog.schema.table.
+echo   !cDim!For example  main                a catalog - pick or search its schemas!c0!
+echo   !cDim!             main.sales          a schema - its tables and their retention!c0!
+echo   !cDim!             main.sales.orders   a table!c0!
+echo(
+set "_in="
+set /p "_in=!c0!   Name (blank = back): "
+if not defined _in goto :tables_menu
+set "_in=!_in:"=!"
+if not defined _in goto :tables_menu
+set "_in=!_in: =!"
+if not defined _in goto :tables_menu
+if "!_in:~-1!"=="." set "_in=!_in:~0,-1!"
+if not defined _in goto :tables_menu
+set "_ok="
+call :bad_chars _in ""
+if errorlevel 1 if "!_in:..=!"=="!_in!" if not "!_in:~0,1!"=="." set "_ok=1"
+set "_n1="
+set "_n2="
+set "_n3="
+set "_n4="
+if defined _ok for /f "tokens=1-4 delims=." %%a in ("!_in!") do (
+  set "_n1=%%a"
+  set "_n2=%%b"
+  set "_n3=%%c"
+  set "_n4=%%d"
+)
+if defined _n4 set "_ok="
+if not defined _n1 set "_ok="
+if not defined _ok (
+  echo   !cErr!Type one to three names with dots between them, like main.sales - letters, digits, - and _.!c0!
+  call :pause_any
+  goto :tb_open_name
+)
+rem Unity Catalog keeps names in lower case
+for %%c in (a b c d e f g h i j k l m n o p q r s t u v w x y z) do set "_in=!_in:%%c=%%c!"
+for /f "tokens=1-3 delims=." %%a in ("!_in!") do (
+  set "_n1=%%a"
+  set "_n2=%%b"
+  set "_n3=%%c"
+)
+if defined _n3 (
+  set "TP_NAME=!_in!"
+  set "TP_IDX="
+  set "TP_BACK=menu"
+  goto :tp
+)
+set "TB_CAT=!_n1!"
+if defined _n2 (
+  set "TB_SCH=!_n2!"
+  set "TB_VIA=name2"
+  goto :tb_tables
+)
+set "TB_VIA=name"
+goto :tb_schemas
+
+rem ---- going up from a schema list or a table list: to the list above it, or back to
+rem      the name prompt when the name skipped that list
+:tb_up_cat
+if "!TB_VIA!"=="name" goto :tb_open_name
+goto :tb_cat_show
+
+:tb_up_sch
+if "!TB_VIA!"=="name2" goto :tb_open_name
+goto :tb_sch_show
+
+rem ---- a list of tables: filter it, open one, or change the retention of several ---
+:tl_show
+call :screen "!TL_TITLE!"
+echo(
+call :tl_visible
+if "!V_N!"=="0" (
+  echo   !cDim!No table names in this list contain !TL_FILTER!.!c0!
+) else (
+  echo   !cDim!     Table                                                Type       History       Deleted files!c0!
+  for /f "usebackq delims=" %%n in ("%VISF%") do call :tl_row %%n
+)
+echo(
+if defined TL_FILTER (
+  echo   !cDim!Filter: !TL_FILTER!  -  !V_N! of !TL_N! tables shown!c0!
+) else (
+  echo   !cDim!!TL_N! tables!c0!
+)
+set "_unk="
+for /f "usebackq delims=" %%n in ("%VISF%") do if not defined TL_KNOWN_%%n set "_unk=1"
+if defined _unk echo   !cDim!? = not read yet. Opening a table or changing its retention reads it.!c0!
+echo(
+if "!V_N!"=="0" goto :tl_menu_empty
+echo   !cKey![O]!c0! Open a table     !cKey![F]!c0! Filter by name     !cKey![B]!c0! Back
+echo   !cKey![R]!c0! Change the retention of some or all of them
+set "_mk=OFBR"
+if defined _unk if !V_N! leq !LOOKUP_LIMIT! (
+  echo   !cKey![V]!c0! Read the retention of these !V_N! tables - one call each
+  set "_mk=OFBRV"
+)
+echo(
+call :menu !_mk!
+if "!MENU_KEY!"=="O" goto :tl_open
+if "!MENU_KEY!"=="F" goto :tl_filter
+if "!MENU_KEY!"=="R" goto :tl_ret
+if "!MENU_KEY!"=="V" goto :tl_view
+goto :tl_back
+:tl_menu_empty
+echo   !cKey![F]!c0! Filter by name     !cKey![B]!c0! Back
+echo(
+call :menu FB
+if "!MENU_KEY!"=="F" goto :tl_filter
+goto :tl_back
+
+:tl_back
+if "!TL_BACK!"=="schemas" goto :tb_up_sch
+goto :tables_menu
+
+:tl_open
+call :pick_number !TL_N! "   Table number (blank = back): "
+if not defined PICK goto :tl_show
+set "TP_NAME=!TL_NAME_%PICK%!"
+set "TP_IDX=!PICK!"
+set "TP_BACK=list"
+goto :tp
+
+:tl_filter
+echo(
+set "_in="
+set /p "_in=!c0!   Table name contains (blank = show the whole list): "
+if defined _in set "_in=!_in:"=!"
+call :trim_var _in
+set "TL_FILTER=!_in!"
+goto :tl_show
+
+:tl_view
+if !V_N! gtr !LOOKUP_LIMIT! goto :tl_show
+set "_done=0"
+set "_prog=1"
+echo(
+for /f "usebackq delims=" %%n in ("%VISF%") do call :tl_fill %%n
+set "_prog="
+goto :tl_show
+
+rem ---- the retention of the tables picked - one ALTER TABLE each, two to set and reset
+:tl_ret
+echo(
+echo   Changes the retention of the tables you pick. Views, pipeline tables and tables
+echo   that are not Delta are left out.
+echo(
+call :ask_retention
+if errorlevel 1 goto :tl_show
+echo(
+call :tl_pick
+if errorlevel 1 goto :tl_show
+call :wh_ensure
+if errorlevel 1 goto :tl_show
+call :screen "Change the retention of !T_N! tables"
+echo(
+echo   !cDim!Reading the current retention of the tables not read yet - one call per table.!c0!
+echo(
+set "T_GO=0"
+set "_done=0"
+for /l %%i in (1,1,!T_N!) do call :tl_ret_row %%i
+echo(
+if "!T_GO!"=="0" (
+  echo   Nothing to change.
+  call :pause_any
+  goto :tl_show
+)
+echo   !cDim!Each change runs ALTER TABLE on SQL warehouse !WH_NAME!. It needs you to own the!c0!
+echo   !cDim!table, or have MANAGE on it. A shorter history can't be made longer again later.!c0!
+echo   Change the retention of the !T_GO! tables that change?
+call :confirm
+if not defined CONFIRMED goto :tl_show
+set "T_OK=0"
+set "T_FAIL="
+set "_done=0"
+for /l %%i in (1,1,!T_N!) do if defined T_DO_%%i call :tl_ret_one %%i
+echo(
+if "!T_OK!"=="!T_GO!" (
+  echo   !cOk!Changed the retention of all !T_GO! tables.!c0!
+) else (
+  echo   !cWarn!Changed the retention of !T_OK! of !T_GO! tables. Not changed:!T_FAIL!!c0!
+)
+call :pause_any
+goto :tl_show
+
+:tl_ret_row
+rem %1 = target number. Reads the table if needed - one call - and shows what changes
+set "T_DO_%~1="
+set "_e=!T_E_%~1!"
+call :tl_fill !_e!
+set "_num=    !_e!"
+for %%e in (!_e!) do (
+  set "_tfn=!TL_NAME_%%e!"
+  set "_cl=!TL_LOG_%%e!"
+  set "_cd=!TL_DEL_%%e!"
+  set "_kn=!TL_KNOWN_%%e!"
+)
+if not defined _kn (
+  echo  !cKey!!_num:~-4!!c0!  !_tfn!  !cWarn!skipped - could not read it: !TI_ERR!!c0!
+  exit /b 0
+)
+call :tl_alterable !_e!
+if errorlevel 1 (
+  echo  !cKey!!_num:~-4!!c0!  !_tfn!  !cDim!skipped - !_why!!c0!
+  exit /b 0
+)
+call :ret_plan
+if not defined _chg (
+  echo  !cKey!!_num:~-4!!c0!  !_tfn!  !cDim!skipped - has this retention already!c0!
+  exit /b 0
+)
+set "T_DO_%~1=1"
+set /a T_GO+=1
+echo  !cKey!!_num:~-4!!c0!  !cHead!!_tfn!!c0!
+echo         !cDim!history!c0! !_pl!   !cDim!deleted files!c0! !_pd!
+call :ret_warn "        "
+exit /b 0
+
+:tl_ret_one
+rem %1 = target number. Changes it - one or two SQL statements
+set "_e=!T_E_%~1!"
+for %%e in (!_e!) do (
+  set "_tfn=!TL_NAME_%%e!"
+  set "_cl=!TL_LOG_%%e!"
+  set "_cd=!TL_DEL_%%e!"
+)
+call :ret_plan
+set /a _done+=1
+echo(
+echo   !cHead!!_tfn!!c0!  !cDim!!_done! of !T_GO!!c0!
+call :ret_apply "!_tfn!"
+if "!_rc!"=="0" (
+  set /a T_OK+=1
+  set "TL_LOG_!_e!=!_nl!"
+  set "TL_DEL_!_e!=!_nd!"
+  echo   !cOk!Done.!c0!
+) else (
+  set "T_FAIL=!T_FAIL! !_tfn!"
+  echo   !cErr!!SQL_ERR!!c0!
+)
+exit /b 0
+
+rem ---- one table: its basics, its retention and actions --------------------------
+:tp
+call :screen "Table !TP_NAME!"
+echo(
+echo   !cDim!Loading !TP_NAME!...!c0!
+call :load_table "!TP_NAME!"
+if not errorlevel 1 goto :tp_loaded
+echo(
+call :show_err tables
+echo(
+echo   !cKey![L]!c0! Try again     !cKey![B]!c0! Back
+echo(
+call :menu LB
+if "!MENU_KEY!"=="L" goto :tp
+goto :tp_back
+:tp_loaded
+if defined TP_IDX call :tl_from_ti !TP_IDX!
+:tp_show
+call :screen "Table !TI_NAME!"
+echo(
+set "_fm="
+if defined TI_FMT set "_fm=  !cDim!·!c0!  !TI_FMT!"
+echo   !cDim!Table        !c0!!cHead!!TI_NAME!!c0!
+echo   !cDim!Type         !c0!!TI_TYPE!!_fm!
+if defined TI_OWNER echo   !cDim!Owner        !c0!!TI_OWNER!
+call :ms_to_date "!TI_CAT!"
+set "_by="
+if defined TI_CBY set "_by=  !cDim!by !TI_CBY!!c0!"
+if defined _date echo   !cDim!Created      !c0!!_date!!_by!
+call :ms_to_date "!TI_UAT!"
+set "_by="
+if defined TI_UBY set "_by=  !cDim!by !TI_UBY!!c0!"
+if defined _date echo   !cDim!Updated      !c0!!_date!!_by!
+if defined TI_LOC echo   !cDim!Location     !c0!!TI_LOC!
+if defined TI_COMMENT echo   !cDim!Comment      !c0!!TI_COMMENT!
+if not "!TC_N!"=="0" echo   !cDim!Columns      !c0!!TC_N!  !cDim!C lists them!c0!
+if /i "!TI_PO!"=="ENABLE" echo   !cDim!Maintenance  !c0!predictive optimization on  !cDim!Databricks runs VACUUM on it, using the retention below!c0!
+if /i "!TI_PO!"=="DISABLE" echo   !cDim!Maintenance  !c0!predictive optimization off  !cDim!old files go only when someone runs VACUUM!c0!
+echo(
+echo   !cHead!RETENTION!c0!
+call :can_retain "!TI_TYPE!" "!TI_FMT!"
+if errorlevel 1 (
+  echo   !cDim!  Retention is set on Delta tables only - this is a !_why!.!c0!
+  if /i "!TI_TYPE!"=="STREAMING_TABLE" echo   !cDim!  Its pipeline manages it, so set the table properties in the pipeline.!c0!
+  if /i "!TI_TYPE!"=="MATERIALIZED_VIEW" echo   !cDim!  Its pipeline manages it, so set the table properties in the pipeline.!c0!
+  goto :tp_menu
+)
+call :ret_cell "!TI_LOG!" 30 10
+set "_tag="
+if not defined TI_LOG set "_tag=default"
+call :pad _tag 9
+echo   !cDim!History        !c0!!_cell!!cDim!!_tag!time travel and DESCRIBE HISTORY reach back this far!c0!
+call :ret_cell "!TI_DEL!" 7 10
+set "_tag="
+if not defined TI_DEL set "_tag=default"
+call :pad _tag 9
+echo   !cDim!Deleted files  !c0!!_cell!!cDim!!_tag!VACUUM keeps files the table no longer uses this long!c0!
+set "_nl=!TI_LOG!"
+set "_nd=!TI_DEL!"
+call :ret_warn ""
+echo   !cDim!Table properties delta.logRetentionDuration and delta.deletedFileRetentionDuration.!c0!
+:tp_menu
+echo(
+echo   !cKey![R]!c0! Change retention           !cKey![H]!c0! History and files - every action on the table
+echo   !cKey![C]!c0! Show the columns           !cKey![W]!c0! Open in Catalog Explorer
+echo   !cKey![L]!c0! Reload                     !cKey![B]!c0! Back
+echo(
+call :menu RHCWLB
+if "!MENU_KEY!"=="R" goto :tp_ret
+if "!MENU_KEY!"=="H" goto :th
+if "!MENU_KEY!"=="C" goto :tp_columns
+if "!MENU_KEY!"=="W" goto :tp_explorer
+if "!MENU_KEY!"=="L" goto :tp
+goto :tp_back
+
+:tp_back
+if "!TP_BACK!"=="list" goto :tl_show
+goto :tables_menu
+
+:tp_columns
+call :screen "Columns of !TI_NAME!"
+echo(
+if "!TC_N!"=="0" echo   !cDim!No columns listed.!c0!
+for /l %%i in (1,1,!TC_N!) do call :column_row %%i
+call :pause_any
+goto :tp_show
+
+:tp_explorer
+if not defined DBX_HOST goto :tp_show
+for /f "tokens=1-3 delims=." %%a in ("!TI_NAME!") do start "" "!DBX_HOST!/explore/data/%%a/%%b/%%c"
+goto :tp_show
+
+:tp_ret
+echo(
+call :can_retain "!TI_TYPE!" "!TI_FMT!"
+if errorlevel 1 (
+  echo   !cWarn!Retention is set on Delta tables only - this is a !_why!.!c0!
+  call :pause_any
+  goto :tp_show
+)
+call :ask_retention
+if errorlevel 1 goto :tp_show
+set "_cl=!TI_LOG!"
+set "_cd=!TI_DEL!"
+call :ret_plan
+if not defined _chg (
+  echo(
+  echo   !cDim!!TI_NAME! has this retention already - nothing to change.!c0!
+  call :pause_any
+  goto :tp_show
+)
+call :wh_ensure
+if errorlevel 1 goto :tp_show
+call :screen "Change the retention of !TI_NAME!"
+echo(
+echo   !cDim!History        !c0!!_pl!
+echo   !cDim!Deleted files  !c0!!_pd!
+call :ret_warn ""
+echo(
+echo   !cDim!This runs ALTER TABLE on SQL warehouse !WH_NAME!. It needs you to own the table,!c0!
+echo   !cDim!or have MANAGE on it. A shorter history can't be made longer again later.!c0!
+echo   Change the retention of !cHead!!TI_NAME!!c0!?
+call :confirm
+if not defined CONFIRMED goto :tp_show
+echo(
+call :ret_apply "!TI_NAME!"
+echo(
+if "!_rc!"=="0" (
+  echo   !cOk!The retention of !TI_NAME! is changed.!c0!
+) else (
+  echo   !cErr!!SQL_ERR!!c0!
+  echo   !cDim!Nothing more was changed.!c0!
+)
+call :pause_any
+goto :tp
+
+rem ---- the history of a table: its files now, and every action on it -------------
+rem  Two SQL statements on the warehouse: DESCRIBE DETAIL for the files and size,
+rem  DESCRIBE HISTORY for the last HISTORY_LIMIT versions
+:th
+call :can_history "!TI_TYPE!" "!TI_FMT!"
+if errorlevel 1 (
+  echo(
+  echo   !cWarn!History is kept for Delta tables only - this is a !_why!.!c0!
+  call :pause_any
+  goto :tp_show
+)
+call :wh_ensure
+if errorlevel 1 goto :tp_show
+call :sql_name "!TI_NAME!"
+if errorlevel 1 (
+  echo(
+  echo   !cErr!BrickBat reads the history of tables whose names use letters, digits, - and _ only.!c0!
+  call :pause_any
+  goto :tp_show
+)
+set "TH_Q=!_q!"
+set "TH_FILTER="
+call :screen "History of !TI_NAME!"
+echo(
+echo   !cDim!Reading the files and the last !HISTORY_LIMIT! versions on SQL warehouse !WH_NAME!...!c0!
+set "TD_FILES="
+set "TD_SIZE="
+set "TD_MOD="
+set "SQL_STMT=DESCRIBE DETAIL !TH_Q!"
+call :sql_run
+if not errorlevel 1 (
+  call :sql_result
+  call :sql_col numFiles
+  for %%c in (!_ci!) do set "TD_FILES=!R_1_%%c!"
+  call :sql_col sizeInBytes
+  for %%c in (!_ci!) do set "TD_SIZE=!R_1_%%c!"
+  call :sql_col lastModified
+  for %%c in (!_ci!) do set "TD_MOD=!R_1_%%c!"
+)
+set "SQL_STMT=DESCRIBE HISTORY !TH_Q! LIMIT !HISTORY_LIMIT!"
+call :sql_run
+if errorlevel 1 (
+  echo(
+  echo   !cErr!!SQL_ERR!!c0!
+  echo   !cDim!Reading the history needs SELECT on the table and CAN USE on the warehouse.!c0!
+  call :pause_any
+  goto :tp_show
+)
+call :sql_result
+for %%n in (version timestamp userName operation operationParameters operationMetrics) do (
+  call :sql_col %%n
+  set "HX_%%n=!_ci!"
+)
+:th_show
+call :screen "History of !TI_NAME!"
+echo(
+if defined TD_FILES (
+  call :human_size "!TD_SIZE!"
+  set "_mod="
+  if defined TD_MOD set "_mod=!TD_MOD:~0,16!"
+  if defined _mod set "_mod=  !cDim!last change!c0! !_mod:T= ! UTC"
+  echo   !cDim!Files now    !c0!!TD_FILES! files, !_hs!!_mod!
+)
+call :ret_cell "!TI_LOG!" 30 0
+set "_h1=!_cell!"
+call :ret_cell "!TI_DEL!" 7 0
+echo   !cDim!Retention    !c0!history !_h1!, deleted files !_cell!  !cDim!older versions leave the history, and!c0!
+echo   !cDim!             VACUUM deletes the files they used once those are older than the deleted-file retention!c0!
+echo(
+if "!RR_N!"=="0" (
+  echo   !cDim!No versions in the history.!c0!
+) else (
+  echo    !cDim!Version  When, UTC         Operation                          By!c0!
+  set "_shown=0"
+  for /l %%r in (1,1,!RR_N!) do call :hist_row %%r
+)
+echo(
+if defined TH_FILTER (
+  echo   !cDim!Filter: operations containing !TH_FILTER!  -  !_shown! of the last !RR_N! versions shown!c0!
+) else (
+  echo   !cDim!The last !RR_N! versions, newest first. HISTORY_LIMIT at the top of brickbat.bat sets how many.!c0!
+)
+echo(
+echo   !cKey![V]!c0! Everything about one version     !cKey![F]!c0! Filter by operation, like VACUUM
+echo   !cKey![R]!c0! Read again                       !cKey![B]!c0! Back
+echo(
+call :menu VFRB
+if "!MENU_KEY!"=="V" goto :th_version
+if "!MENU_KEY!"=="F" goto :th_filter
+if "!MENU_KEY!"=="R" goto :th
+goto :tp_show
+
+:th_filter
+echo(
+echo   !cDim!For example VACUUM, OPTIMIZE, WRITE, MERGE, DELETE, UPDATE, TBLPROPERTIES or RESTORE.!c0!
+set "_in="
+set /p "_in=!c0!   Operation contains (blank = show every version): "
+if defined _in set "_in=!_in:"=!"
+if defined _in set "_in=!_in: =!"
+if defined _in (
+  call :bad_chars _in ""
+  if not errorlevel 1 set "_in="
+)
+set "TH_FILTER=!_in!"
+goto :th_show
+
+:th_version
+set "_in="
+set /p "_in=!c0!   Version number (blank = back): "
+if not defined _in goto :th_show
+set "_in=!_in: =!"
+set "_row="
+for /l %%r in (1,1,!RR_N!) do for %%c in (!HX_version!) do if "!R_%%r_%%c!"=="!_in!" set "_row=%%r"
+if not defined _row (
+  echo   !cErr!Version !_in! is not among the last !RR_N! versions shown.!c0!
+  call :pause_any
+  goto :th_show
+)
+call :screen "Version !_in! of !TI_NAME!"
+echo(
+for /l %%c in (1,1,!RC_N!) do call :hist_field !_row! %%c
+call :pause_any
+goto :th_show
+
+rem ============================================================================
 rem  SUBROUTINES - screens and status
 rem ============================================================================
 :banner
@@ -2035,6 +2747,1031 @@ set "_seen=!_seen!!_hh!|"
 exit /b 1
 
 rem ============================================================================
+rem  SUBROUTINES - tables: catalogs, schemas, tables
+rem  The CLI writes JSON with two spaces per level, so a key's indent says which
+rem  object it belongs to: in a list, a table's own keys are four spaces in.
+rem ============================================================================
+:match_list
+rem %1 = CA or SH, with its filter in CA_FILTER or SH_FILTER -> %1_V_i set for the names that
+rem contain it, ignoring case, %1_M = how many, %1_LAST = the last of them
+set "%~1_M=0"
+set "%~1_LAST="
+set "_flt=!%~1_FILTER!"
+for /l %%i in (1,1,!%~1_N!) do (
+  set "%~1_V_%%i="
+  set "_x=!%~1_NAME_%%i!"
+  set "_hit=1"
+  if defined _flt call :name_has _x
+  if defined _hit (
+    set "%~1_V_%%i=1"
+    set /a %~1_M+=1
+    set "%~1_LAST=%%i"
+  )
+)
+exit /b 0
+
+:name_has
+rem %1 = variable, _flt = text without special characters -> _hit cleared when the value
+rem doesn't contain it
+if "!%~1:%_flt%=!"=="!%~1!" set "_hit="
+exit /b 0
+
+:list_footer
+rem %1 = CA or SH, %2 = what the list holds. How many are shown, under the filter
+echo(
+if defined %~1_FILTER (
+  echo   !cDim!Filter: !%~1_FILTER!  -  !%~1_M! of !%~1_N! %~2 shown!c0!
+) else (
+  echo   !cDim!!%~1_N! %~2!c0!
+)
+if "!%~1_M!"=="0" echo   !cDim!No names contain !%~1_FILTER!.!c0!
+echo(
+exit /b 0
+
+:pick_or_filter
+rem %1 = CA or SH, %2 = what to ask for. A number opens that entry, other text filters the
+rem names, and a filter with one match opens it -> PF_DO = open with PICK, show or back
+set "PF_DO=back"
+set "PICK="
+set "_in="
+set /p "_in=!c0!   %~2 number, or part of a name to search (* = all, blank = back): "
+if not defined _in exit /b 0
+set "_in=!_in:"=!"
+call :trim_var _in
+if not defined _in exit /b 0
+set "PF_DO=show"
+if "!_in!"=="*" (
+  set "%~1_FILTER="
+  call :match_list %~1
+  exit /b 0
+)
+call :is_index "!_in!" !%~1_N!
+if defined PICK (
+  set "PF_DO=open"
+  exit /b 0
+)
+call :bad_chars _in ""
+if not errorlevel 1 (
+  echo   !cErr!Search with letters, digits, - _ and . only.!c0!
+  call :pause_any
+  exit /b 0
+)
+set "%~1_FILTER=!_in!"
+call :match_list %~1
+if not "!%~1_M!"=="1" exit /b 0
+set "PICK=!%~1_LAST!"
+set "PF_DO=open"
+exit /b 0
+
+:load_catalogs
+rem -> CA_N, CA_NAME_i, CA_TYPE_i - one call
+set "CA_N=0"
+call :dbx catalogs list -p "!DBX_PROFILE!" -o json
+if not "!DBX_RC!"=="0" exit /b 1
+set "_jn="
+set "_jt="
+for /f "usebackq tokens=1,* delims=:" %%a in ("%OUTF%") do (
+  set "_r=%%a"
+  set "_v=%%b"
+  if "!_r!"=="  }" call :catalog_emit
+  if "!_r!"=="  }," call :catalog_emit
+  if "!_r:~0,4!"=="    " if not "!_r:~4,1!"==" " (
+    set "_k=!_r: =!"
+    set "_k=!_k:"=!"
+    if "!_k!"=="name" (
+      call :clean_json_value
+      set "_jn=!_v!"
+    )
+    if "!_k!"=="catalog_type" (
+      call :clean_json_value
+      set "_jt=!_v!"
+    )
+  )
+)
+exit /b 0
+
+:catalog_emit
+if not defined _jn exit /b 0
+set /a CA_N+=1
+set "CA_NAME_!CA_N!=!_jn!"
+set "CA_TYPE_!CA_N!=!_jt!"
+set "_jn="
+set "_jt="
+exit /b 0
+
+:catalog_row
+set "_num=    %~1"
+set "_nm=!CA_NAME_%~1!"
+call :pad _nm 40
+set "_ty="
+if defined CA_TYPE_%~1 set "_ty=!CA_TYPE_%~1!"
+if defined _ty set "_ty=!_ty:_CATALOG=!"
+if /i "!_ty!"=="MANAGED" set "_ty="
+if /i "!_ty!"=="DELTASHARING" set "_ty=Delta Sharing"
+if /i "!_ty!"=="FOREIGN" set "_ty=foreign"
+if /i "!_ty!"=="SYSTEM" set "_ty=system"
+if /i "!_ty!"=="INTERNAL" set "_ty=internal"
+echo  !cKey!!_num:~-4!!c0!  !_nm! !cDim!!_ty!!c0!
+exit /b 0
+
+:load_schemas
+rem %1 = catalog -> SH_N, SH_NAME_i - one call
+set "SH_N=0"
+call :dbx schemas list "%~1" -p "!DBX_PROFILE!" -o json
+if not "!DBX_RC!"=="0" exit /b 1
+set "_jn="
+for /f "usebackq tokens=1,* delims=:" %%a in ("%OUTF%") do (
+  set "_r=%%a"
+  set "_v=%%b"
+  if "!_r!"=="  }" call :schema_emit
+  if "!_r!"=="  }," call :schema_emit
+  if "!_r:~0,4!"=="    " if not "!_r:~4,1!"==" " (
+    set "_k=!_r: =!"
+    set "_k=!_k:"=!"
+    if "!_k!"=="name" (
+      call :clean_json_value
+      set "_jn=!_v!"
+    )
+  )
+)
+exit /b 0
+
+:schema_emit
+if not defined _jn exit /b 0
+set /a SH_N+=1
+set "SH_NAME_!SH_N!=!_jn!"
+set "_jn="
+exit /b 0
+
+:schema_row
+set "_num=    %~1"
+set "_tag="
+if "!SH_NAME_%~1!"=="information_schema" set "_tag=  !cDim!views that describe this catalog!c0!"
+echo  !cKey!!_num:~-4!!c0!  !SH_NAME_%~1!!_tag!
+exit /b 0
+
+:load_tables
+rem %1 = catalog, %2 = schema -> TL_N and TL_*, retention included - one call. Columns are
+rem left out to keep it small; a CLI too old for that flag gets them anyway
+set "TL_N=0"
+call :dbx tables list "%~1" "%~2" -p "!DBX_PROFILE!" --omit-columns -o json
+if not "!DBX_RC!"=="0" (
+  findstr /i /c:"unknown flag" "%ERRF%" >nul 2>&1
+  if errorlevel 1 exit /b 1
+  call :dbx tables list "%~1" "%~2" -p "!DBX_PROFILE!" -o json
+  if not "!DBX_RC!"=="0" exit /b 1
+)
+set "_tk=1"
+call :parse_tables
+set "_tk="
+exit /b 0
+
+:tl_add_catalog
+rem %1 = catalog. Adds its tables whose name contains Q_TAB - one call
+set "_c=%~1"
+if "!_c:~0,2!"=="__" exit /b 0
+set "_pat=%%!Q_TAB!%%"
+set "DBX_ARGS=tables list-summaries "!_c!" --table-name-pattern "!_pat!" -p "!DBX_PROFILE!" -o json"
+call :dbx_args
+if not "!DBX_RC!"=="0" (
+  call :first_err _e
+  echo   !cDim!!_c! - skipped: !_e!!c0!
+  exit /b 0
+)
+set "_before=!TL_N!"
+call :parse_tables
+set /a _hits=TL_N-_before
+echo   !_c! - !_hits! found
+exit /b 0
+
+:parse_tables
+rem OUTF = a JSON list of tables or table summaries -> added to TL_*. _tk=1 marks their
+rem retention as known, _tskipis leaves out information_schema
+set "_tn="
+set "_tt="
+set "_tf="
+set "_tl="
+set "_td="
+for /f "usebackq tokens=1,* delims=:" %%a in ("%OUTF%") do (
+  set "_r=%%a"
+  set "_v=%%b"
+  if "!_r!"=="  }" call :tl_emit
+  if "!_r!"=="  }," call :tl_emit
+  set "_k=!_r: =!"
+  set "_k=!_k:"=!"
+  if "!_k!"=="delta.logRetentionDuration" (
+    call :clean_json_value
+    set "_tl=!_v!"
+  )
+  if "!_k!"=="delta.deletedFileRetentionDuration" (
+    call :clean_json_value
+    set "_td=!_v!"
+  )
+  if "!_r:~0,4!"=="    " if not "!_r:~4,1!"==" " (
+    if "!_k!"=="full_name" (
+      call :clean_json_value
+      set "_tn=!_v!"
+    )
+    if "!_k!"=="table_type" (
+      call :clean_json_value
+      set "_tt=!_v!"
+    )
+    if "!_k!"=="data_source_format" (
+      call :clean_json_value
+      set "_tf=!_v!"
+    )
+  )
+)
+exit /b 0
+
+:tl_emit
+if not defined _tn exit /b 0
+if defined _tskipis if not "!_tn:.information_schema.=!"=="!_tn!" goto :tl_emit_clear
+set /a TL_N+=1
+set "TL_NAME_!TL_N!=!_tn!"
+set "TL_TYPE_!TL_N!=!_tt!"
+set "TL_FMT_!TL_N!=!_tf!"
+set "TL_LOG_!TL_N!=!_tl!"
+set "TL_DEL_!TL_N!=!_td!"
+set "TL_KNOWN_!TL_N!=!_tk!"
+:tl_emit_clear
+set "_tn="
+set "_tt="
+set "_tf="
+set "_tl="
+set "_td="
+exit /b 0
+
+:tl_visible
+rem VISF = numbers of the list entries whose name contains TL_FILTER, V_N = how many
+(
+  for /l %%i in (1,1,!TL_N!) do echo(!TL_NAME_%%i!
+) > "%NAMEF%"
+if defined TL_FILTER (
+  findstr /i /l /n /c:"!TL_FILTER!" "%NAMEF%" > "%HITF%"
+) else (
+  findstr /n /r /c:".*" "%NAMEF%" > "%HITF%"
+)
+set "V_N=0"
+(
+  for /f "usebackq tokens=1 delims=:" %%n in ("%HITF%") do (
+    set /a V_N+=1
+    echo(%%n
+  )
+) > "%VISF%"
+exit /b 0
+
+:tl_row
+rem %1 = list entry: number, name, type and its two retention settings
+set "_num=    %~1"
+set "_nm=!TL_NAME_%~1!"
+call :pad _nm 52
+set "_ty=!TL_TYPE_%~1!"
+if not defined _ty set "_ty=?"
+if /i "!_ty!"=="MATERIALIZED_VIEW" set "_ty=MAT VIEW"
+if /i "!_ty!"=="STREAMING_TABLE" set "_ty=STREAMING"
+if /i "!_ty!"=="METRIC_VIEW" set "_ty=METRIC"
+call :pad _ty 10
+call :tl_alterable %~1
+if errorlevel 1 (
+  echo  !cKey!!_num:~-4!!c0!  !_nm! !_ty! !cDim!!_why!!c0!
+  exit /b 0
+)
+if not defined TL_KNOWN_%~1 (
+  echo  !cKey!!_num:~-4!!c0!  !_nm! !_ty! !cDim!?             ?!c0!
+  exit /b 0
+)
+call :ret_cell "!TL_LOG_%~1!" 30 13
+set "_c1=!_cell!"
+call :ret_cell "!TL_DEL_%~1!" 7 13
+echo  !cKey!!_num:~-4!!c0!  !_nm! !_ty! !_c1! !_cell!
+exit /b 0
+
+:tl_fill
+rem %1 = list entry. Reads that table when its retention is not known yet - one call
+if defined TL_KNOWN_%~1 exit /b 0
+set "TI_ERR="
+if defined _prog set /a _done+=1
+if defined _prog if defined ESC <nul set /p "=!ESC![1G!ESC![K   Reading !_done!: !TL_NAME_%~1!"
+if defined _prog if not defined ESC <nul set /p "=."
+call :load_table "!TL_NAME_%~1!"
+if errorlevel 1 (
+  call :first_err TI_ERR
+  exit /b 0
+)
+call :tl_from_ti %~1
+exit /b 0
+
+:tl_from_ti
+rem %1 = list entry. Copies the table just read into it
+set "TL_TYPE_%~1=!TI_TYPE!"
+set "TL_FMT_%~1=!TI_FMT!"
+set "TL_LOG_%~1=!TI_LOG!"
+set "TL_DEL_%~1=!TI_DEL!"
+set "TL_KNOWN_%~1=1"
+exit /b 0
+
+:tl_alterable
+rem %1 = list entry. errorlevel 0 when retention can be set on it, else _why
+call :can_retain "!TL_TYPE_%~1!" "!TL_FMT_%~1!"
+exit /b
+
+:can_retain
+rem %1 = table type, %2 = format, empty when not known yet. errorlevel 0 when ALTER TABLE
+rem can set its retention, else _why says what it is
+set "_why="
+if /i "%~1"=="VIEW" set "_why=view"
+if /i "%~1"=="METRIC_VIEW" set "_why=metric view"
+if /i "%~1"=="MATERIALIZED_VIEW" set "_why=materialized view"
+if /i "%~1"=="STREAMING_TABLE" set "_why=streaming table"
+if /i "%~1"=="FOREIGN" set "_why=foreign table"
+if not defined _why if not "%~2"=="" if /i not "%~2"=="DELTA" set "_why=%~2 table, not Delta"
+if defined _why exit /b 1
+exit /b 0
+
+:can_history
+rem %1 = table type, %2 = format. errorlevel 0 when it has a Delta history, else _why
+call :can_retain "%~1" "%~2"
+if not errorlevel 1 exit /b 0
+if "!_why!"=="materialized view" exit /b 0
+if "!_why!"=="streaming table" exit /b 0
+exit /b 1
+
+:tl_pick
+rem Asks for numbers from the list shown -> T_N and T_E_i, the entry numbers, leaving out
+rem what can't get retention. errorlevel 1 = back
+set "_vis= "
+for /f "usebackq delims=" %%n in ("%VISF%") do set "_vis=!_vis!%%n "
+:tl_pick_ask
+set "_in="
+set /p "_in=!c0!   Table numbers from the list, separated by spaces (A = all, blank = back): "
+if not defined _in exit /b 1
+set "_in=!_in:"=!"
+call :trim_var _in
+if not defined _in exit /b 1
+if /i "!_in!"=="A" set "_in=!_vis!"
+for /f "eol=, delims=0123456789, " %%x in ("!_in!") do (
+  echo   !cErr!Type numbers from the list, like 3 6 8, or A for all.!c0!
+  goto :tl_pick_ask
+)
+set "T_N=0"
+set "_bad="
+set "_left=0"
+for %%t in (!_in!) do (
+  if "!_vis: %%t =!"=="!_vis!" (set "_bad=!_bad! %%t") else call :tl_pick_add %%t
+)
+for /l %%i in (1,1,!T_N!) do set "T_IN_!T_E_%%i!="
+if defined _bad (
+  echo   !cErr!Not in the list:!_bad!!c0!
+  goto :tl_pick_ask
+)
+if not "!_left!"=="0" echo   !cDim!Left out !_left! - views, pipeline tables and tables that are not Delta.!c0!
+if "!T_N!"=="0" goto :tl_pick_ask
+exit /b 0
+
+:tl_pick_add
+rem %1 = list entry number. Adds it to T_E_i once
+if defined T_IN_%~1 exit /b 0
+call :tl_alterable %~1
+if errorlevel 1 (
+  set /a _left+=1
+  exit /b 0
+)
+set "T_IN_%~1=1"
+set /a T_N+=1
+set "T_E_!T_N!=%~1"
+exit /b 0
+
+:load_table
+rem %1 = full name -> TI_* its basics and retention, TC_N, TC_NAME_i and TC_TYPE_i its
+rem columns - one call. Top-level keys are two spaces in, a column's own keys six
+for %%v in (NAME TYPE FMT OWNER CAT CBY UAT UBY LOC COMMENT LOG DEL PO) do set "TI_%%v="
+set "TC_N=0"
+call :dbx tables get "%~1" -p "!DBX_PROFILE!" -o json
+if not "!DBX_RC!"=="0" exit /b 1
+set "_sec="
+set "_cn="
+for /f "usebackq tokens=1,* delims=:" %%a in ("%OUTF%") do (
+  set "_r=%%a"
+  set "_v=%%b"
+  set "_k=!_r: =!"
+  set "_k=!_k:"=!"
+  if "!_r:~0,2!"=="  " if not "!_r:~2,1!"==" " (
+    set "_sec=!_k!"
+    if "!_k!"=="full_name" call :ti_set NAME
+    if "!_k!"=="table_type" call :ti_set TYPE
+    if "!_k!"=="data_source_format" call :ti_set FMT
+    if "!_k!"=="owner" call :ti_set OWNER
+    if "!_k!"=="created_at" call :ti_set CAT
+    if "!_k!"=="created_by" call :ti_set CBY
+    if "!_k!"=="updated_at" call :ti_set UAT
+    if "!_k!"=="updated_by" call :ti_set UBY
+    if "!_k!"=="storage_location" call :ti_set LOC
+    if "!_k!"=="comment" call :ti_set COMMENT
+  )
+  if "!_sec!"=="properties" (
+    if "!_k!"=="delta.logRetentionDuration" call :ti_set LOG
+    if "!_k!"=="delta.deletedFileRetentionDuration" call :ti_set DEL
+  )
+  if "!_sec!"=="effective_predictive_optimization_flag" if "!_k!"=="value" call :ti_set PO
+  if "!_sec!"=="columns" if "!_r:~0,6!"=="      " if not "!_r:~6,1!"==" " (
+    if "!_k!"=="name" (
+      call :clean_json_value
+      set "_cn=!_v!"
+    )
+    if "!_k!"=="type_text" call :tc_emit
+  )
+)
+if not defined TI_NAME set "TI_NAME=%~1"
+exit /b 0
+
+:ti_set
+rem %1 = the TI_ variable that gets _v
+call :clean_json_value
+if defined _v (
+  set "_v=!_v:\u0026=&!"
+  set "_v=!_v:\u003c=<!"
+  set "_v=!_v:\u003e=>!"
+)
+set "TI_%~1=!_v!"
+exit /b 0
+
+:tc_emit
+call :clean_json_value
+set /a TC_N+=1
+set "TC_NAME_!TC_N!=!_cn!"
+set "TC_TYPE_!TC_N!=!_v!"
+set "_cn="
+exit /b 0
+
+:column_row
+set "_num=    %~1"
+set "_nm=!TC_NAME_%~1!"
+call :pad _nm 40
+echo  !cKey!!_num:~-4!!c0!  !_nm! !cDim!!TC_TYPE_%~1!!c0!
+exit /b 0
+
+rem ============================================================================
+rem  SUBROUTINES - retention
+rem  delta.logRetentionDuration: how long the table history is kept - time travel
+rem    and DESCRIBE HISTORY reach back this far. Default interval 30 days.
+rem  delta.deletedFileRetentionDuration: how long VACUUM keeps data files the
+rem    table no longer uses. Default interval 7 days.
+rem ============================================================================
+:ask_retention
+rem -> R_LOG and R_DEL: a number of days, D for the default, or empty to keep. errorlevel 1 = back
+echo   !cDim!History is how far back time travel and DESCRIBE HISTORY reach. Deleted files is how!c0!
+echo   !cDim!long VACUUM keeps files the table no longer uses. Defaults: 30 and 7 days. Time travel!c0!
+echo   !cDim!needs both the history and the files, so it reaches back as far as the shorter one.!c0!
+echo(
+:ask_ret_log
+set "R_LOG="
+set /p "R_LOG=!c0!   History in days (blank = keep, D = default): "
+call :ret_input R_LOG
+if errorlevel 1 goto :ask_ret_log
+:ask_ret_del
+set "R_DEL="
+set /p "R_DEL=!c0!   Deleted files in days (blank = keep, D = default): "
+call :ret_input R_DEL
+if errorlevel 1 goto :ask_ret_del
+if not defined R_LOG if not defined R_DEL exit /b 1
+exit /b 0
+
+:ret_input
+rem %1 = variable. Cleans it to empty, D, or days from 1 to 36500. errorlevel 1 = not valid
+if not defined %~1 exit /b 0
+set "%~1=!%~1:"=!"
+if not defined %~1 exit /b 0
+set "%~1=!%~1: =!"
+if not defined %~1 exit /b 0
+if /i "!%~1!"=="D" (
+  set "%~1=D"
+  exit /b 0
+)
+:ret_input_zero
+if "!%~1:~0,1!"=="0" if not "!%~1!"=="0" (
+  set "%~1=!%~1:~1!"
+  goto :ret_input_zero
+)
+set "_bad="
+for /f "eol=0 delims=0123456789" %%x in ("!%~1!") do set "_bad=1"
+if not defined _bad if not "!%~1:~5!"=="" set "_bad=1"
+if not defined _bad if !%~1! lss 1 set "_bad=1"
+if not defined _bad if !%~1! gtr 36500 set "_bad=1"
+if not defined _bad exit /b 0
+echo   !cErr!Type a number of days from 1 to 36500, D for the default, or leave it blank.!c0!
+exit /b 1
+
+:ret_plan
+rem _cl, _cd = the current values, R_LOG, R_DEL = the change -> _nl, _nd = the new values,
+rem _chg when something changes, _set and _unset for ALTER TABLE, _pl and _pd to show
+set "_chg="
+set "_set="
+set "_unset="
+set "_nl=!_cl!"
+if "!R_LOG!"=="D" set "_nl="
+if defined R_LOG if not "!R_LOG!"=="D" set "_nl=interval !R_LOG! days"
+set "_nd=!_cd!"
+if "!R_DEL!"=="D" set "_nd="
+if defined R_DEL if not "!R_DEL!"=="D" set "_nd=interval !R_DEL! days"
+call :ret_short "!_cl!" 30
+set "_pl=!_o!"
+if /i not "!_nl!"=="!_cl!" (
+  set "_chg=1"
+  call :ret_short "!_nl!" 30
+  set "_pl=!_pl! → !_o!"
+  if defined _nl (set "_set='delta.logRetentionDuration' = '!_nl!'") else set "_unset='delta.logRetentionDuration'"
+)
+call :ret_short "!_cd!" 7
+set "_pd=!_o!"
+if /i not "!_nd!"=="!_cd!" (
+  set "_chg=1"
+  call :ret_short "!_nd!" 7
+  set "_pd=!_pd! → !_o!"
+  set "_pk='delta.deletedFileRetentionDuration'"
+  if defined _nd (
+    if defined _set (set "_set=!_set!, !_pk! = '!_nd!'") else set "_set=!_pk! = '!_nd!'"
+  ) else (
+    if defined _unset (set "_unset=!_unset!, !_pk!") else set "_unset=!_pk!"
+  )
+)
+exit /b 0
+
+:ret_short
+rem %1 = property value, %2 = default days -> _o, like 30 days or 7 days, default
+set "_o=%~1"
+if not defined _o (
+  set "_o=%~2 days, default"
+  exit /b 0
+)
+if /i "!_o:~0,9!"=="interval " set "_o=!_o:~9!"
+exit /b 0
+
+:ret_cell
+rem %1 = property value, %2 = default days, %3 = width -> _cell, dimmed when it is the default
+set "_o=%~1"
+set "_cc="
+if not defined _o (
+  set "_o=%~2 days"
+  set "_cc=!cDim!"
+)
+if /i "!_o:~0,9!"=="interval " set "_o=!_o:~9!"
+call :pad _o %~3
+set "_cell=!_cc!!_o!!c0!"
+exit /b 0
+
+:ret_days
+rem %1 = property value, %2 = default days -> _rd = days, empty when BrickBat can't tell
+set "_rd="
+set "_x=%~1"
+if not defined _x (
+  set "_rd=%~2"
+  exit /b 0
+)
+if /i "!_x:~0,9!"=="interval " set "_x=!_x:~9!"
+set "_n="
+set "_un="
+for /f "tokens=1,2" %%a in ("!_x!") do (
+  set "_n=%%a"
+  set "_un=%%b"
+)
+if not defined _n exit /b 0
+if not defined _un exit /b 0
+for /f "delims=0123456789" %%y in ("!_n!") do exit /b 0
+:ret_days_zero
+if "!_n:~0,1!"=="0" if not "!_n!"=="0" (
+  set "_n=!_n:~1!"
+  goto :ret_days_zero
+)
+if not "!_n:~6!"=="" exit /b 0
+if /i "!_un:~0,3!"=="day" set /a _rd=_n
+if /i "!_un:~0,4!"=="week" set /a _rd=_n*7
+if /i "!_un:~0,4!"=="hour" set /a _rd=_n/24
+exit /b 0
+
+:ret_warn
+rem %1 = indent. Warns about _nl and _nd, the retention a table has or gets
+call :ret_days "!_nl!" 30
+set "_wl=!_rd!"
+call :ret_days "!_nd!" 7
+set "_wd=!_rd!"
+if defined _wd if !_wd! lss 7 echo %~1  !cWarn!Deleted files kept under 7 days: VACUUM can delete files that long queries or slow writers still read.!c0!
+if defined _wl if defined _wd if !_wl! lss !_wd! echo %~1  !cWarn!The history is shorter than the deleted files - time travel reaches back only !_wl! days.!c0!
+exit /b 0
+
+:ret_apply
+rem %1 = full table name, _set and _unset from :ret_plan -> _rc 0 when done, else SQL_ERR
+set "_rc=1"
+call :sql_name "%~1"
+if errorlevel 1 (
+  set "SQL_ERR=BrickBat changes tables whose names use letters, digits, - and _ only."
+  exit /b 1
+)
+if defined _set (
+  set "SQL_STMT=ALTER TABLE !_q! SET TBLPROPERTIES (!_set!)"
+  call :sql_run
+  if errorlevel 1 exit /b 1
+)
+if defined _unset (
+  set "SQL_STMT=ALTER TABLE !_q! UNSET TBLPROPERTIES IF EXISTS (!_unset!)"
+  call :sql_run
+  if errorlevel 1 exit /b 1
+)
+set "_rc=0"
+exit /b 0
+
+rem ============================================================================
+rem  SUBROUTINES - SQL warehouses and statements
+rem  warehouses.txt in STATE_DIR holds one line per workspace: its URL, the id
+rem  and the name of the warehouse picked there.
+rem ============================================================================
+:wh_load
+rem The warehouse picked for the active workspace -> WH_ID, WH_NAME
+set "WH_ID="
+set "WH_NAME="
+if not defined DBX_HOST exit /b 0
+if not exist "%WH_FILE%" exit /b 0
+call :fav_host "!DBX_HOST!"
+for /f "usebackq tokens=1,2,*" %%a in ("%WH_FILE%") do if /i "%%a"=="!_fh!" (
+  set "WH_ID=%%b"
+  set "WH_NAME=%%c"
+)
+exit /b 0
+
+:wh_ensure
+rem errorlevel 0 when a warehouse is picked for the active workspace - asks for one if not
+call :wh_load
+if defined WH_ID exit /b 0
+call :wh_pick
+exit /b
+
+:wh_pick
+rem Lists the SQL warehouses - one call - and remembers the one picked. errorlevel 1 = none
+call :screen "SQL warehouse"
+echo(
+echo   !cDim!Loading SQL warehouses...!c0!
+call :dbx warehouses list -p "!DBX_PROFILE!" -o json
+if not "!DBX_RC!"=="0" (
+  echo(
+  call :show_err
+  call :pause_any
+  exit /b 1
+)
+set "WL_N=0"
+set "_wi="
+set "_wn="
+set "_ws="
+for /f "usebackq tokens=1,* delims=:" %%a in ("%OUTF%") do (
+  set "_r=%%a"
+  set "_v=%%b"
+  if "!_r!"=="  }" call :wl_emit
+  if "!_r!"=="  }," call :wl_emit
+  if "!_r:~0,4!"=="    " if not "!_r:~4,1!"==" " (
+    set "_k=!_r: =!"
+    set "_k=!_k:"=!"
+    if "!_k!"=="id" (
+      call :clean_json_value
+      set "_wi=!_v!"
+    )
+    if "!_k!"=="name" (
+      call :clean_json_value
+      set "_wn=!_v!"
+    )
+    if "!_k!"=="state" (
+      call :clean_json_value
+      set "_ws=!_v!"
+    )
+  )
+)
+call :screen "SQL warehouse"
+echo(
+if "!WL_N!"=="0" (
+  echo   No SQL warehouses you can use here. Ask for CAN USE on one, or create one in the workspace.
+  call :pause_any
+  exit /b 1
+)
+echo   Retention changes and the history run as SQL on the warehouse you pick.
+echo   !cDim!A stopped warehouse starts for them, and stops again after its auto-stop time.!c0!
+echo(
+for /l %%i in (1,1,!WL_N!) do call :wl_row %%i
+echo(
+call :pick_number !WL_N! "   Warehouse number (blank = back): "
+if not defined PICK exit /b 1
+for %%i in (!PICK!) do (
+  set "WH_ID=!WL_ID_%%i!"
+  set "WH_NAME=!WL_NAME_%%i!"
+)
+call :fav_host "!DBX_HOST!"
+if exist "%WH_FILE%" (
+  (
+    for /f "usebackq tokens=1,* delims= " %%a in ("%WH_FILE%") do if /i not "%%a"=="!_fh!" echo(%%a %%b
+  ) > "%FAVTMP%"
+  move /y "%FAVTMP%" "%WH_FILE%" >nul 2>&1
+)
+(>>"%WH_FILE%" echo(!_fh! !WH_ID! !WH_NAME!) 2>nul
+exit /b 0
+
+:wl_emit
+if not defined _wi exit /b 0
+if /i "!_ws:~0,6!"=="DELETE" goto :wl_emit_clear
+set /a WL_N+=1
+set "WL_ID_!WL_N!=!_wi!"
+set "WL_NAME_!WL_N!=!_wn!"
+set "WL_STATE_!WL_N!=!_ws!"
+:wl_emit_clear
+set "_wi="
+set "_wn="
+set "_ws="
+exit /b 0
+
+:wl_row
+set "_num=    %~1"
+set "_nm=!WL_NAME_%~1!"
+call :pad _nm 44
+set "_st=!WL_STATE_%~1!"
+set "_sc=!cWarn!"
+if /i "!_st!"=="RUNNING" set "_sc=!cOk!"
+if /i "!_st!"=="STOPPED" set "_sc=!cDim!"
+echo  !cKey!!_num:~-4!!c0!  !_nm! !_sc!!_st!!c0!
+exit /b 0
+
+:sql_name
+rem %1 = catalog.schema.table -> _q = `catalog`.`schema`.`table`. errorlevel 1 when a name
+rem has characters other than letters, digits, - and _
+set "_q="
+set "_x=%~1"
+if not defined _x exit /b 1
+call :bad_chars _x ""
+if not errorlevel 1 exit /b 1
+for /f "tokens=1-3 delims=." %%a in ("!_x!") do if not "%%c"=="" set "_q=`%%a`.`%%b`.`%%c`"
+if not defined _q exit /b 1
+exit /b 0
+
+:sql_run
+rem SQL_STMT on warehouse WH_ID of the active profile -> errorlevel 0 when it succeeded, else
+rem SQL_ERR. Its answer stays in OUTF. Waits up to five minutes for a warehouse that starts.
+rem The request goes in a file, so no quote in it is parsed by cmd
+set "SQL_ERR="
+>"%REQF%" echo({"warehouse_id": "!WH_ID!", "statement": "!SQL_STMT!", "wait_timeout": "30s", "on_wait_timeout": "CONTINUE"}
+set "DBX_ARGS=api post /api/2.0/sql/statements --json "@!REQF!" -p "!DBX_PROFILE!""
+call :dbx_args
+if not "!DBX_RC!"=="0" goto :sql_run_failed
+call :sql_parse
+set "_tries=0"
+:sql_run_wait
+if "!SQL_STATE!"=="SUCCEEDED" exit /b 0
+if "!SQL_STATE!"=="PENDING" goto :sql_run_more
+if "!SQL_STATE!"=="RUNNING" goto :sql_run_more
+if not defined SQL_ERR set "SQL_ERR=The statement ended as !SQL_STATE!."
+if not defined SQL_STATE set "SQL_ERR=The SQL warehouse gave an answer BrickBat does not understand."
+exit /b 1
+:sql_run_more
+if not defined SQL_ID (
+  set "SQL_ERR=The SQL warehouse gave no statement id to wait for."
+  exit /b 1
+)
+set /a _tries+=1
+if !_tries! gtr 100 (
+  set "DBX_ARGS=api post /api/2.0/sql/statements/!SQL_ID!/cancel -p "!DBX_PROFILE!""
+  call :dbx_args
+  set "SQL_ERR=The warehouse did not finish within five minutes, so BrickBat cancelled the statement."
+  exit /b 1
+)
+if "!_tries!"=="1" echo   !cDim!The warehouse is starting or busy - waiting for it, up to five minutes...!c0!
+ping -n 4 127.0.0.1 >nul 2>&1
+set "DBX_ARGS=api get /api/2.0/sql/statements/!SQL_ID! -p "!DBX_PROFILE!""
+call :dbx_args
+if not "!DBX_RC!"=="0" goto :sql_run_failed
+call :sql_parse
+goto :sql_run_wait
+:sql_run_failed
+call :first_err SQL_ERR
+if not "!SQL_ERR:arehouse=!"=="!SQL_ERR!" set "SQL_ERR=!SQL_ERR!  Press W in Tables to pick another warehouse."
+exit /b 1
+
+:sql_parse
+rem OUTF = an answer of the Statement Execution API -> SQL_STATE, SQL_ID, SQL_ERR
+set "SQL_STATE="
+set "SQL_ID="
+set "_m="
+for /f "usebackq tokens=1,* delims=:" %%a in ("%OUTF%") do (
+  set "_k=%%a"
+  set "_k=!_k: =!"
+  set "_k=!_k:"=!"
+  set "_v=%%b"
+  if "!_k!"=="statement_id" if not defined SQL_ID (
+    call :clean_json_value
+    set "SQL_ID=!_v!"
+  )
+  if "!_k!"=="state" if not defined SQL_STATE (
+    call :clean_json_value
+    set "SQL_STATE=!_v!"
+  )
+  if "!_k!"=="message" if not defined _m (
+    call :clean_json_value
+    set "_m=!_v!"
+  )
+)
+if not defined SQL_STATE for %%s in (SUCCEEDED FAILED CANCELED CLOSED PENDING RUNNING) do (
+  if not defined SQL_STATE findstr /c:"\"%%s\"" "%OUTF%" >nul 2>&1 && set "SQL_STATE=%%s"
+)
+if not defined _m exit /b 0
+rem The first line of the message, without the SQL it quotes
+set "_m=!_m:\n=|!"
+for /f "tokens=1 delims=|" %%m in ("!_m!") do set "_m=%%m"
+set "_m=!_m:\u0026=&!"
+set "_m=!_m:\u003c=<!"
+set "_m=!_m:\u003e=>!"
+set "SQL_ERR=!_m!"
+exit /b 0
+
+:sql_result
+rem The rows of the last statement in OUTF -> RC_N and RC_NAME_i the column names, RR_N the
+rem rows, R_r_c the values, empty for null. The rows come as JSON arrays of strings
+set "RC_N=0"
+set "RR_N=0"
+set "_sec="
+set "_inrow="
+set "_vi="
+for /f "usebackq delims=" %%l in ("%OUTF%") do (
+  set "_l=%%l"
+  call :sql_result_line
+)
+exit /b 0
+
+:sql_result_line
+set "_u=!_l: =!"
+set "_u=!_u:"=!"
+if defined _inrow goto :sql_result_value
+if "!_sec!"=="cols" (
+  if "!_u!"=="]" set "_sec="
+  if "!_u!"=="]," set "_sec="
+  if "!_u:~0,5!"=="name:" (
+    set "_u=!_u:~5!"
+    if "!_u:~-1!"=="," set "_u=!_u:~0,-1!"
+    set /a RC_N+=1
+    set "RC_NAME_!RC_N!=!_u!"
+  )
+  exit /b 0
+)
+if "!_sec!"=="data" (
+  if "!_u!"=="]" set "_sec="
+  if "!_u!"=="]," set "_sec="
+  if "!_u!"=="[" (
+    set /a RR_N+=1
+    set "_col=0"
+    set "_inrow=1"
+    if not defined _vi for /l %%i in (0,1,30) do if "!_l:~%%i,1!"=="[" if not defined _vi set /a _vi=%%i+2
+  )
+  exit /b 0
+)
+if "!_u!"=="columns:[" set "_sec=cols"
+if "!_u!"=="data_array:[" set "_sec=data"
+exit /b 0
+:sql_result_value
+rem A value is indented deeper than the bracket that closes its row
+set "_t=!_l:~%_vi%!"
+if not defined _t (
+  set "_inrow="
+  exit /b 0
+)
+set /a _col+=1
+if "!_t:~-1!"=="," set "_t=!_t:~0,-1!"
+if "!_t!"=="null" (
+  set "R_!RR_N!_!_col!="
+  exit /b 0
+)
+set "_t=!_t:~1,-1!"
+if defined _t (
+  set "_t=!_t:\"="!"
+  set "_t=!_t:\u0026=&!"
+  set "_t=!_t:\u003c=<!"
+  set "_t=!_t:\u003e=>!"
+  set "_t=!_t:\\=\!"
+)
+set "R_!RR_N!_!_col!=!_t!"
+exit /b 0
+
+:sql_col
+rem %1 = column name -> _ci = its number in the last result, 0 when it has none
+set "_ci=0"
+for /l %%i in (1,1,!RC_N!) do if "!RC_NAME_%%i!"=="%~1" set "_ci=%%i"
+exit /b 0
+
+rem ============================================================================
+rem  SUBROUTINES - history
+rem ============================================================================
+:hist_row
+rem %1 = a row of DESCRIBE HISTORY: version, time, operation and who, then a line with its
+rem parameters and metrics. Rows whose operation doesn't contain TH_FILTER are skipped
+for /f "tokens=1-6" %%a in ("!HX_version! !HX_timestamp! !HX_userName! !HX_operation! !HX_operationParameters! !HX_operationMetrics!") do (
+  set "_hv=!R_%~1_%%a!"
+  set "_hts=!R_%~1_%%b!"
+  set "_hu=!R_%~1_%%c!"
+  set "_hop=!R_%~1_%%d!"
+  set "_hpa=!R_%~1_%%e!"
+  set "_hme=!R_%~1_%%f!"
+)
+if not defined _hop set "_hop=?"
+if defined TH_FILTER if "!_hop:%TH_FILTER%=!"=="!_hop!" exit /b 0
+set /a _shown+=1
+set "_ts="
+if defined _hts set "_ts=!_hts:~0,16!"
+if defined _ts set "_ts=!_ts:T= !"
+call :pad _ts 16
+set "_num=         !_hv!"
+set "_oc="
+for %%w in (VACUUM OPTIMIZE TBLPROPERTIES RESTORE) do if not "!_hop:%%w=!"=="!_hop!" set "_oc=!cWarn!"
+set "_op=!_hop!"
+call :pad _op 34
+echo  !cKey!!_num:~-9!!c0!  !_ts!  !_oc!!_op!!c0! !cDim!!_hu!!c0!
+call :json_flat _hpa
+set "_line=!_jf!"
+call :json_flat _hme
+if defined _jf if defined _line (set "_line=!_line!|!_jf!") else set "_line=!_jf!"
+if not defined _line exit /b 0
+set "_line=!_line:|=   !"
+if not "!_line:~104!"=="" set "_line=!_line:~0,101!..."
+echo              !cDim!!_line!!c0!
+exit /b 0
+
+:hist_field
+rem %1 = result row, %2 = column. Shows that column when it has a value, an object one entry
+rem per line
+set "_fv=!R_%~1_%~2!"
+if not defined _fv exit /b 0
+set "_fn=!RC_NAME_%~2!"
+if "!_fv:~0,1!"=="{" goto :hist_field_obj
+call :pad _fn 20
+echo   !cDim!!_fn!!c0!!_fv!
+exit /b 0
+:hist_field_obj
+echo   !cDim!!_fn!!c0!
+call :json_flat _fv
+if not defined _jf echo   !cDim!  none!c0!
+:hist_field_next
+if not defined _jf exit /b 0
+set "_x=!_jf!"
+set "_jf="
+for /f "eol=| tokens=1* delims=|" %%a in ("!_x!") do (
+  echo     %%a
+  set "_jf=%%b"
+)
+goto :hist_field_next
+
+:json_flat
+rem %1 = variable that holds a flat JSON object -> _jf = its entries as key=value, separated
+rem by |, without quotes
+set "_jf="
+if not defined %~1 exit /b 0
+set "_jf=!%~1!"
+if not "!_jf:~0,1!"=="{" (
+  set "_jf="
+  exit /b 0
+)
+set "_jf=!_jf:~1,-1!"
+if not defined _jf exit /b 0
+set "_jf=!_jf:":"==!"
+set "_jf=!_jf:":==!"
+rem The | is escaped: the quote in the search text ends the quoted part of this line
+set "_jf=!_jf:,"=^|!"
+set "_jf=!_jf:"=!"
+exit /b 0
+
+:human_size
+rem %1 = a number of bytes -> _hs, like 12.3 GB
+set "_hs="
+set "_b=%~1"
+if not defined _b exit /b 0
+for /f "delims=0123456789" %%x in ("!_b!") do (
+  set "_hs=!_b! bytes"
+  exit /b 0
+)
+set "_len=0"
+for /l %%i in (0,1,20) do if not "!_b:~%%i,1!"=="" set /a _len=%%i+1
+if !_len! leq 3 (
+  set "_hs=!_b! bytes"
+  exit /b 0
+)
+set "_un=KB"
+set "_k=3"
+if !_len! gtr 6 (
+  set "_un=MB"
+  set "_k=6"
+)
+if !_len! gtr 9 (
+  set "_un=GB"
+  set "_k=9"
+)
+if !_len! gtr 12 (
+  set "_un=TB"
+  set "_k=12"
+)
+set /a _il=_len-_k
+for %%i in (!_il!) do set "_hs=!_b:~0,%%i!.!_b:~%%i,1! !_un!"
+exit /b 0
+
+rem ============================================================================
 rem  SUBROUTINES - favourites
 rem  favourites.txt in STATE_DIR holds one line per favourite: workspace URL,
 rem  scope name and backend type, separated by spaces. Scope names have none.
@@ -2244,8 +3981,14 @@ exit /b 0
 :show_err
 call :first_err _e
 echo   !cErr!!_e!!c0!
-findstr /i /c:"PERMISSION_DENIED" /c:"does not have" /c:"not authorized" "%ERRF%" >nul 2>&1
-if not errorlevel 1 echo   !cDim!Your user is missing a permission for this. Access changes need MANAGE, secret changes WRITE.!c0!
+rem %1 = tables for the hint about table privileges instead of scope permissions
+findstr /i /c:"PERMISSION_DENIED" /c:"does not have" /c:"not authorized" /c:"INSUFFICIENT_PERMISSIONS" "%ERRF%" >nul 2>&1
+if not errorlevel 1 (
+  if "%~1"=="tables" (
+    echo   !cDim!Your user is missing a privilege. Seeing a table needs USE CATALOG, USE SCHEMA and a!c0!
+    echo   !cDim!privilege on the table, like SELECT. Changing its retention needs ownership or MANAGE.!c0!
+  ) else echo   !cDim!Your user is missing a permission for this. Access changes need MANAGE, secret changes WRITE.!c0!
+)
 findstr /i /c:"refresh token" /c:"invalid_grant" /c:"auth login" /c:"default credentials" "%ERRF%" >nul 2>&1
 if not errorlevel 1 echo   !cDim!The login for this profile is missing or expired. Log in again from the front page.!c0!
 exit /b 0
@@ -2368,7 +4111,7 @@ call :pause_any
 goto :quit
 
 :quit
-del "%OUTF%" "%ERRF%" "%NAMEF%" "%HITF%" "%SORTF%" "%VISF%" "%FAVTMP%" "%PRINF%" >nul 2>&1
+del "%OUTF%" "%ERRF%" "%NAMEF%" "%HITF%" "%SORTF%" "%VISF%" "%FAVTMP%" "%PRINF%" "%REQF%" >nul 2>&1
 if defined ORIG_CP chcp !ORIG_CP! >nul
 endlocal
 exit /b 0
