@@ -93,6 +93,8 @@ set "VISF=!TMPBASE!_vis.txt"
 set "FAVTMP=!TMPBASE!_fav.txt"
 set "PRINF=!TMPBASE!_prin.txt"
 set "REQF=!TMPBASE!_req.json"
+set "CMPF=!TMPBASE!_cmp.txt"
+set "LSAVEF=!TMPBASE!_list.txt"
 
 rem ---- is the Databricks CLI installed, and is it the new one? -----------------
 set "CLI_VER="
@@ -112,6 +114,7 @@ for /f "tokens=1,2 delims=v." %%a in ("!CLI_VER!") do (
 set "DBX_PROFILE="
 set "DBX_KIND="
 set "SCOPE_ORIGIN="
+set "CK_N=0"
 set "PF_N=0"
 set "NEED_CHECK=1"
 
@@ -386,7 +389,7 @@ echo   !cDim!Secrets live in scopes. Access is granted per scope and covers ever
 echo(
 echo   !cKey![1]!c0! Show all scopes in !cHead!!DBX_PROFILE!!c0!
 echo   !cKey![2]!c0! Search scopes by name
-echo   !cKey![3]!c0! Compare one scope across environments
+echo   !cKey![3]!c0! One scope in every environment - compare it, update a key or access
 echo   !cKey![4]!c0! Create a new scope in !cHead!!DBX_PROFILE!!c0!
 if not "!FAV_N!"=="0" echo   !cKey![F]!c0! Open a favourite
 echo   !cKey![B]!c0! Back
@@ -442,6 +445,7 @@ if "!SC_N!"=="0" (
 set "L_ONE=!DBX_PROFILE!"
 set "L_TITLE=Scopes in !DBX_PROFILE!"
 set "L_FILTER="
+set "L_HOME="
 for /l %%i in (1,1,!SC_N!) do (
   set "L_SCOPE_%%i=!SC_NAME_%%i!"
   set "L_TYPE_%%i=!SC_TYPE_%%i!"
@@ -471,6 +475,7 @@ call :load_profiles
 set "L_N=0"
 set "L_ONE="
 set "L_FILTER="
+set "L_HOME="
 set "L_TITLE=Scopes matching !Q_SEARCH!"
 if "!MENU_KEY!"=="A" goto :search_all
 set "L_ONE=!DBX_PROFILE!"
@@ -558,6 +563,16 @@ call :trim_var _in
 set "L_FILTER=!_in!"
 goto :list_show
 
+:list_home
+rem Back to where the list is shown: the scope in every environment, or the list of scopes
+if "!L_HOME!"=="compare" goto :compare_menu
+goto :list_show
+
+:list_after
+rem After a change. The scope in every environment is read again, so the change shows
+if "!L_HOME!"=="compare" goto :compare_run
+goto :list_show
+
 rem ---- the keys and access of every scope shown - two calls each -----------------
 :list_view
 if !V_N! gtr !LOOKUP_LIMIT! goto :list_show
@@ -581,25 +596,42 @@ exit /b 0
 
 rem ---- one key in the scopes picked - one call each to check, one to save -------
 :list_set
-if !V_N! gtr !LOOKUP_LIMIT! goto :list_show
+if !V_N! gtr !LOOKUP_LIMIT! goto :list_home
 echo(
 echo   Adds or updates one key in the scopes you pick, for example the same scope in each environment.
 echo   !cDim!Key names may use letters, digits, - _ and . only.!c0!
+rem From the scope in every environment, a key can be picked by the number shown next to it
+set "_ask=Key"
+if "!L_HOME!"=="compare" if not "!CK_N!"=="0" set "_ask=Key number from the list, or a new key"
 set "KEY="
-set /p "KEY=!c0!   Key (blank = back): "
-if not defined KEY goto :list_show
+set /p "KEY=!c0!   !_ask! (blank = back): "
+if not defined KEY goto :list_home
 set "KEY=!KEY:"=!"
-if not defined KEY goto :list_show
+if not defined KEY goto :list_home
 set "KEY=!KEY: =!"
-if not defined KEY goto :list_show
+if not defined KEY goto :list_home
 call :bad_chars KEY ""
 if not errorlevel 1 (
   echo   !cErr!Key names may use letters, digits, - _ and . only, and not start with -.!c0!
   call :pause_any
-  goto :list_show
+  goto :list_home
 )
+if not "!L_HOME!"=="compare" goto :list_set_pick
+call :is_index "!KEY!" !CK_N!
+if defined PICK (
+  for %%i in (!PICK!) do set "KEY=!CK_NAME_%%i!"
+  goto :list_set_pick
+)
+rem Only digits but no such number in the list: far more likely a slip than a new key named like that
+call :only_digits KEY
+if errorlevel 1 goto :list_set_pick
+echo   !cWarn!There is no key number !KEY! in the list.!c0! Add a new key called !KEY!?
+call :confirm
+if not defined CONFIRMED goto :list_home
+:list_set_pick
+echo   !cDim!Key  !c0!!cHead!!KEY!!c0!
 call :pick_scopes keys
-if errorlevel 1 goto :list_show
+if errorlevel 1 goto :list_home
 call :screen "Add or update !KEY! in !T_N! scopes"
 echo(
 echo   !cDim!Checking which of them have !KEY! already - one call per scope.!c0!
@@ -607,27 +639,27 @@ echo(
 for /l %%i in (1,1,!T_N!) do call :list_set_row %%i
 if defined _akv echo   !cDim!Left out - Azure Key Vault scopes get their secrets in the Key Vault:!_akv!!c0!
 echo(
-echo   !cKey![T]!c0! Type or paste a value for each scope - the CLI asks once per scope, hidden
+echo   !cKey![T]!c0! Type or paste a value for each scope - asked once per scope, hidden
 echo   !cKey![F]!c0! The same value for every scope, read from a file
 echo   !cKey![B]!c0! Back
 echo(
 call :menu TFB
 if "!MENU_KEY!"=="T" goto :list_set_typed
 if "!MENU_KEY!"=="F" goto :list_set_file
-goto :list_show
+goto :list_home
 :list_set_typed
 set "T_MODE=typed"
 goto :list_set_go
 :list_set_file
 echo(
 call :ask_value_file
-if errorlevel 1 goto :list_show
+if errorlevel 1 goto :list_home
 set "T_MODE=file"
 :list_set_go
 echo(
 echo   Add or update !cHead!!KEY!!c0! in these !T_N! scopes?
 call :confirm
-if not defined CONFIRMED goto :list_show
+if not defined CONFIRMED goto :list_home
 if "!T_MODE!"=="typed" (
   echo(
   call :typed_intro
@@ -644,7 +676,7 @@ if "!T_OK!"=="!T_N!" (
 )
 if "!T_MODE!"=="typed" if not "!T_OK!"=="0" call :clear_clipboard
 call :pause_any
-goto :list_show
+goto :list_after
 
 :list_set_row
 rem %1 = target number. One call: does that scope have KEY already?
@@ -681,17 +713,17 @@ exit /b 0
 
 rem ---- one principal's access in the scopes picked - one call each to read -------
 :list_grant
-if !V_N! gtr !LOOKUP_LIMIT! goto :list_show
+if !V_N! gtr !LOOKUP_LIMIT! goto :list_home
 echo(
 echo   Gives one principal the same access in the scopes you pick. A user e-mail, a group name
 echo   or a service principal's application ID.
 echo   !cDim!users means everyone in the workspace. Existing access for the same principal is replaced.!c0!
 set "PRIN="
 set /p "PRIN=!c0!   Principal (blank = back): "
-if not defined PRIN goto :list_show
+if not defined PRIN goto :list_home
 set "PRIN=!PRIN:"=!"
 call :trim_var PRIN
-if not defined PRIN goto :list_show
+if not defined PRIN goto :list_home
 echo(
 echo   !cKey![R]!c0! READ     read secrets and list the keys
 echo   !cKey![W]!c0! WRITE    READ, plus add, update and delete secrets
@@ -703,9 +735,9 @@ set "PERM="
 if "!MENU_KEY!"=="R" set "PERM=READ"
 if "!MENU_KEY!"=="W" set "PERM=WRITE"
 if "!MENU_KEY!"=="M" set "PERM=MANAGE"
-if not defined PERM goto :list_show
+if not defined PERM goto :list_home
 call :pick_scopes access
-if errorlevel 1 goto :list_show
+if errorlevel 1 goto :list_home
 call :screen "Grant !PERM! in !T_N! scopes"
 echo(
 echo   !cDim!Principal  !c0!!cHead!!PRIN!!c0!
@@ -717,11 +749,11 @@ echo(
 if "!T_GO!"=="0" (
   echo   Nothing to change.
   call :pause_any
-  goto :list_show
+  goto :list_home
 )
 echo   Give !cHead!!PRIN!!c0! !PERM! in the !T_GO! scopes that change?
 call :confirm
-if not defined CONFIRMED goto :list_show
+if not defined CONFIRMED goto :list_home
 set "T_OK=0"
 set "T_FAIL="
 set "T_LOST="
@@ -735,7 +767,7 @@ if "!T_OK!"=="!T_GO!" (
   if defined T_LOST echo   !cErr!Old access removed, but !PERM! not set in:!T_LOST!!c0!
 )
 call :pause_any
-goto :list_show
+goto :list_after
 
 :list_grant_row
 rem %1 = target number. One call: what PRIN has there now, and whether it changes
@@ -946,6 +978,8 @@ exit /b 0
 :scope_back
 if "!SCOPE_ORIGIN!"=="list" goto :list_show
 if "!SCOPE_ORIGIN!"=="results" goto :find_results_show
+rem A scope opened from the scope in every environment may have changed, so that is read again
+if "!SCOPE_ORIGIN!"=="compare" goto :compare_run
 goto :secrets_menu
 
 rem ---- save or remove a favourite - no calls, a line in favourites.txt --------
@@ -1281,13 +1315,14 @@ for %%i in (!PICK!) do (
 set "SCOPE_ORIGIN=results"
 goto :scope_page
 
-rem ---- one scope in every environment ------------------------------------------
+rem ---- one scope in every environment: compare it, then change it in some or all -
 :compare_scope
-call :screen "Compare a scope across environments"
+call :screen "One scope in every environment"
 echo(
-echo   Type the scope name as it is in one environment. When the name has an environment
-echo   word in it, like the dev in analytics.dev.secrets or analytics_dev, the other
-echo   environments are searched with that word swapped - qa, prod and so on.
+echo   Type the scope's name. It is looked up in every environment you are logged in to.
+echo   When the name has an environment word in it, like the dev in analytics.dev.secrets
+echo   or analytics_dev, the other environments are searched with that word swapped - qa,
+echo   prod and so on.
 echo(
 set "Q_SCOPE="
 set /p "Q_SCOPE=!c0!   Scope name (blank = back): "
@@ -1306,24 +1341,87 @@ set "CMP_BACK=menu"
 goto :compare_run
 
 :compare_from_scope
+rem A scope opened from this screen is in it already. It may have changed, so read it again
+if "!SCOPE_ORIGIN!"=="compare" goto :compare_run
 set "Q_SCOPE=!SCOPE!"
 set "CMP_BACK=scope"
+set "CMP_SP=!SP!"
+set "CMP_SCOPE=!SCOPE!"
+set "CMP_TYPE=!SCOPE_TYPE!"
+set "CMP_ORIGIN=!SCOPE_ORIGIN!"
+rem The scopes found replace the list of scopes, which the scope page may go back to
+set L_ > "%LSAVEF%" 2>nul
 :compare_run
+rem Q_SCOPE -> every environment's matching scopes in the L list, their keys numbered the same
+rem in every environment in CK_*, and the screen in CMPF. One call per environment, two per scope
 call :scope_variants "!Q_SCOPE!"
-set "_title=!Q_SCOPE!"
-if defined VAR_PAT set "_title=!VAR_PAT!"
-call :screen "!_title! in every environment"
+set "CMP_PAT=!VAR_PAT!"
+set "CMP_TITLE=!Q_SCOPE!"
+if defined VAR_PAT set "CMP_TITLE=!VAR_PAT!"
+call :screen "!CMP_TITLE! in every environment"
 echo(
-if defined VAR_PAT echo   !cDim!* is one of: !ENV_WORDS!!c0!
 echo   !cDim!Checking logins...!c0!
 call :load_profiles
-echo(
+for /l %%i in (1,1,!CK_N!) do set "_CK_!CK_NAME_%%i!="
+set "CK_N=0"
+set "L_N=0"
+set "L_ONE="
+set "L_FILTER="
+set "L_HOME=compare"
+set "L_TITLE=!CMP_TITLE! in every environment"
+set "SP_FAV="
 set "_seen=|"
-for /l %%i in (1,1,!PF_N!) do call :compare_env %%i
+(for /l %%i in (1,1,!PF_N!) do call :compare_env %%i) > "%CMPF%"
 call :clear_variants
-call :pause_any
-if "!CMP_BACK!"=="scope" goto :scope_page
-goto :secrets_menu
+:compare_menu
+call :screen "!CMP_TITLE! in every environment"
+echo(
+if defined CMP_PAT (
+  echo   !cDim!* is one of: !ENV_WORDS!!c0!
+  echo(
+)
+type "%CMPF%"
+if "!L_N!"=="0" (
+  echo   No scope called !CMP_TITLE! in the environments you are logged in to.
+  call :pause_any
+  goto :compare_back
+)
+call :list_visible
+echo   !cDim!Keys have the same number in every environment.!c0!
+echo(
+set "_mk=ORB"
+if !V_N! leq !LOOKUP_LIMIT! (
+  set "_mk=UGORB"
+  echo   !cKey![U]!c0! Add or update a key in some or all of these scopes
+  echo   !cKey![G]!c0! Grant or change access in some or all of these scopes
+)
+echo   !cKey![O]!c0! Open one of them     !cKey![R]!c0! Reload     !cKey![B]!c0! Back
+echo(
+call :menu !_mk!
+if "!MENU_KEY!"=="U" goto :list_set
+if "!MENU_KEY!"=="G" goto :list_grant
+if "!MENU_KEY!"=="O" goto :compare_open
+if "!MENU_KEY!"=="R" goto :compare_run
+goto :compare_back
+
+:compare_open
+set "PICK=1"
+if not "!L_N!"=="1" call :pick_number !L_N! "   Scope number (blank = back): "
+if not defined PICK goto :compare_menu
+call :list_get !PICK!
+set "SCOPE_ORIGIN=compare"
+goto :scope_page
+
+:compare_back
+if not "!CMP_BACK!"=="scope" goto :secrets_menu
+rem Back to the scope this screen was opened from, and the list of scopes it came from
+for /f "delims==" %%v in ('set L_ 2^>nul') do set "%%v="
+for /f "usebackq delims=" %%v in ("%LSAVEF%") do set "%%v"
+set "SP=!CMP_SP!"
+set "SCOPE=!CMP_SCOPE!"
+set "SCOPE_TYPE=!CMP_TYPE!"
+set "SCOPE_ORIGIN=!CMP_ORIGIN!"
+goto :scope_page
 
 rem ============================================================================
 rem  TABLES - browse, search, the basics of a table, and its retention
@@ -2465,12 +2563,13 @@ if defined L_ONE (
 exit /b 0
 
 :print_secrets
+rem ROW_IND = indent before each row, ROW_KEYNUM = number keys by _CK_<key> instead of 1, 2, 3
 if defined SE_ERR (
-  echo   !cErr!  !SE_ERR!!c0!
+  echo   !ROW_IND!!cErr!  !SE_ERR!!c0!
   exit /b 0
 )
 if "!SE_N!"=="0" (
-  echo   !cDim!  No secrets in this scope yet.!c0!
+  echo   !ROW_IND!!cDim!  No secrets in this scope yet.!c0!
   exit /b 0
 )
 for /l %%i in (1,1,!SE_N!) do call :print_secret_row %%i
@@ -2479,23 +2578,25 @@ exit /b 0
 :print_secret_row
 call :ms_to_date "!SE_TS_%~1!"
 set "_num=    %~1"
+if defined ROW_KEYNUM for /f "delims=" %%n in ("!SE_NAME_%~1!") do set "_num=    !_CK_%%n!"
 set "_nm=!SE_NAME_%~1!"
 call :pad _nm 44
-echo  !cKey!!_num:~-4!!c0!  !_nm! !cDim!!_date!!c0!
+echo  !ROW_IND!!cKey!!_num:~-4!!c0!  !_nm! !cDim!!_date!!c0!
 exit /b 0
 
 :print_acls
+rem ROW_IND = indent before each row, ROW_NONUM = rows without numbers
 if defined AC_ERR (
-  echo   !cWarn!  !AC_ERR!!c0!
+  echo   !ROW_IND!!cWarn!  !AC_ERR!!c0!
   if "!AC_ERR:does not exist=!"=="!AC_ERR!" (
-    echo   !cDim!  Seeing and changing access needs MANAGE on the scope.!c0!
+    echo   !ROW_IND!!cDim!  Seeing and changing access needs MANAGE on the scope.!c0!
   ) else if defined SP_FAV (
     echo   !cDim!  Press S to remove it from your favourites.!c0!
   )
   exit /b 0
 )
 if "!AC_N!"=="0" (
-  echo   !cDim!  No access entries.!c0!
+  echo   !ROW_IND!!cDim!  No access entries.!c0!
   exit /b 0
 )
 for /l %%i in (1,1,!AC_N!) do call :print_acl_row %%i
@@ -2503,6 +2604,7 @@ exit /b 0
 
 :print_acl_row
 set "_num=    %~1"
+if defined ROW_NONUM set "_num=    "
 set "_rp=!AC_PRIN_%~1!"
 set "_tag="
 call :is_guid "!_rp!"
@@ -2513,7 +2615,7 @@ set "_rc=!cOk!"
 if /i "!_rl!"=="WRITE" set "_rc=!cWarn!"
 if /i "!_rl!"=="MANAGE" set "_rc=!cBrand!"
 call :pad _rl 6
-echo  !cKey!!_num:~-4!!c0!  !_rp! !_rc!!_rl!!c0!!_tag!
+echo  !ROW_IND!!cKey!!_num:~-4!!c0!  !_rp! !_rc!!_rl!!c0!!_tag!
 exit /b 0
 
 :print_fav_row
@@ -2662,12 +2764,16 @@ exit /b 0
 
 :compare_env
 rem %1 = profile index. Lists the scopes there - one call - and shows keys and access
-rem for every scope whose name is one of the variants - two calls per scope found
+rem for every scope whose name is one of the variants - two calls per scope found.
+rem Its output goes to CMPF, so progress goes to the console directly
 call :env_usable %~1
 if errorlevel 1 exit /b 0
 call :host_seen %~1
 if not errorlevel 1 exit /b 0
 set "_p=!PF_NAME_%~1!"
+if defined ESC (
+  >con <nul set /p "=!ESC![1G!ESC![K   !cDim!Reading !_p!...!c0!"
+) else >con <nul set /p "=."
 echo   !cHead!!_p!!c0!  !cDim!!PF_HOST_%~1!!c0!
 call :load_scopes "!_p!"
 if errorlevel 1 (
@@ -2676,26 +2782,44 @@ if errorlevel 1 (
   echo(
   exit /b 0
 )
-call :write_names SC
 set "_matches="
-for /f "usebackq delims=" %%n in ("%NAMEF%") do if defined _C_%%n set "_matches=!_matches! %%n"
+for /l %%i in (1,1,!SC_N!) do if defined _C_!SC_NAME_%%i! set "_matches=!_matches! %%i"
 if defined _matches goto :compare_env_found
 echo   !cDim!  No matching scope here.!c0!
 echo(
 exit /b 0
 :compare_env_found
-for %%m in (!_matches!) do call :compare_show "%%m"
+for %%m in (!_matches!) do call :compare_show %%m
 exit /b 0
 
 :compare_show
-rem %1 = scope name in environment _p. Shows its keys and access - two calls
-echo   !cDim!  Scope  !c0!!cHead!%~1!c0!
-call :load_secrets "!_p!" "%~1"
-echo   !cDim!  Keys!c0!
+rem %1 = the scope's number in SC of environment _p. Adds it to the L list and shows it with
+rem its keys, numbered the same in every environment, and its access - two calls
+set /a L_N+=1
+set "L_PROF_!L_N!=!_p!"
+set "L_SCOPE_!L_N!=!SC_NAME_%~1!"
+set "L_TYPE_!L_N!=!SC_TYPE_%~1!"
+set "_num=    !L_N!"
+set "_ty="
+if /i "!SC_TYPE_%~1!"=="AZURE_KEYVAULT" set "_ty=  !cDim!Azure Key Vault!c0!"
+echo  !cKey!!_num:~-4!!c0!  !cHead!!SC_NAME_%~1!!c0!!_ty!
+call :load_secrets "!_p!" "!SC_NAME_%~1!"
+for /l %%k in (1,1,!SE_N!) do if not defined _CK_!SE_NAME_%%k! (
+  set /a CK_N+=1
+  set "CK_NAME_!CK_N!=!SE_NAME_%%k!"
+  set "_CK_!SE_NAME_%%k!=!CK_N!"
+)
+set "ROW_IND=      "
+echo   !cDim!      Keys!c0!
+set "ROW_KEYNUM=1"
 call :print_secrets
-call :load_acls "!_p!" "%~1"
-echo   !cDim!  Access!c0!
+set "ROW_KEYNUM="
+call :load_acls "!_p!" "!SC_NAME_%~1!"
+echo   !cDim!      Access!c0!
+set "ROW_NONUM=1"
 call :print_acls
+set "ROW_NONUM="
+set "ROW_IND="
 echo(
 exit /b 0
 
@@ -3837,7 +3961,7 @@ rem Clears stray keys and says how to paste. _flush = leftover keys from a paste
 rem breaks can be dropped after each value - not where PowerShell is blocked
 set "_flush=1"
 powershell -NoProfile -NonInteractive -Command "$Host.UI.RawUI.FlushInputBuffer()" >nul 2>&1 || set "_flush="
-echo   !cDim!The CLI asks for the value now. Paste with right-click or Ctrl+V, then press Enter.!c0!
+echo   !cDim!You are asked for the value now, hidden. Paste with right-click or Ctrl+V, then press Enter.!c0!
 if defined _flush (
   echo   !cDim!One line only. For a value with line breaks, use F instead.!c0!
 ) else (
@@ -3846,16 +3970,35 @@ if defined _flush (
 exit /b 0
 
 :put_typed
-rem SCOPE, KEY, SP -> _rc. The CLI asks for the value itself, hidden - BrickBat never sees it.
-rem It hides the value only where it may use colours: with NO_COLOR, TERM=dumb or Git Bash
-rem it reads the console in clear instead, so those are cleared for this call. The log
-rem level is pinned too, because debug logging would print the value.
+rem SCOPE, KEY, SP -> _rc. PowerShell reads the value, hidden, and writes it straight to the
+rem CLI's input - it never lands in a variable or file of BrickBat. Not the CLI's own prompt:
+rem that reads raw key presses, and pasted characters typed with AltGr, like ~ on Danish and
+rem other keyboards, can get lost there. The prompt line is erased after Enter, as the CLI
+rem does. 90 = PowerShell can't do it here, 91 = nothing typed.
+rem The log level is pinned, because debug logging would print the value.
+if not defined _flush goto :put_typed_cli
+set "BB_SCOPE=!SCOPE!"
+set "BB_KEY=!KEY!"
+set "BB_PROF=!SP!"
+powershell -NoProfile -Command "$ErrorActionPreference='Stop'; if ($ExecutionContext.SessionState.LanguageMode -ne 'FullLanguage') { exit 90 }; $s = Read-Host -AsSecureString -Prompt '   Value'; try { $r = $Host.UI.RawUI; $w = $r.BufferSize.Width; $n = [Math]::Ceiling((10 + $s.Length) / $w); $c = $r.CursorPosition; $c.X = 0; $c.Y = [Math]::Max(0, $c.Y - $n); $r.CursorPosition = $c; [Console]::Write(' ' * ($w * $n - 1)); $r.CursorPosition = $c } catch {}; if ($s.Length -eq 0) { exit 91 }; $m = [Runtime.InteropServices.Marshal]; $b = $m::SecureStringToBSTR($s); try { $v = $m::PtrToStringBSTR($b) } finally { $m::ZeroFreeBSTR($b) }; $d = (New-Object Text.UTF8Encoding $false).GetBytes($v); $v = $null; $q = [char]34; $i = New-Object Diagnostics.ProcessStartInfo; $i.FileName = (Get-Command databricks -CommandType Application -TotalCount 1).Source; $i.Arguments = 'secrets put-secret ' + $q + $env:BB_SCOPE + $q + ' ' + $q + $env:BB_KEY + $q + ' -p ' + $q + $env:BB_PROF + $q + ' --log-level error'; $i.UseShellExecute = $false; $i.RedirectStandardInput = $true; $p = [Diagnostics.Process]::Start($i); $p.StandardInput.BaseStream.Write($d, 0, $d.Length); $p.StandardInput.Close(); [Array]::Clear($d, 0, $d.Length); $p.WaitForExit(); exit $p.ExitCode"
+set "_rc=!errorlevel!"
+set "BB_SCOPE="
+set "BB_KEY="
+set "BB_PROF="
+if "!_rc!"=="90" goto :put_typed_cli
+if "!_rc!"=="91" echo   !cWarn!Nothing was typed.!c0!
+goto :put_typed_flush
+:put_typed_cli
+rem Where PowerShell is blocked, the CLI asks for the value itself. It hides the value only
+rem where it may use colours: with NO_COLOR, TERM=dumb or Git Bash it reads the console in
+rem clear instead, so those are cleared for this call.
 setlocal
 set "NO_COLOR="
 if /i "!TERM!"=="dumb" set "TERM="
 set "MSYSTEM="
 databricks secrets put-secret "!SCOPE!" "!KEY!" -p "!SP!" --log-level error
 endlocal & set "_rc=%errorlevel%"
+:put_typed_flush
 rem Drop keys left over from a paste with line breaks, so they can't reach the next prompts
 if defined _flush powershell -NoProfile -NonInteractive -Command "$Host.UI.RawUI.FlushInputBuffer()" >nul 2>&1
 exit /b 0
@@ -4111,7 +4254,7 @@ call :pause_any
 goto :quit
 
 :quit
-del "%OUTF%" "%ERRF%" "%NAMEF%" "%HITF%" "%SORTF%" "%VISF%" "%FAVTMP%" "%PRINF%" "%REQF%" >nul 2>&1
+del "%OUTF%" "%ERRF%" "%NAMEF%" "%HITF%" "%SORTF%" "%VISF%" "%FAVTMP%" "%PRINF%" "%REQF%" "%CMPF%" "%LSAVEF%" >nul 2>&1
 if defined ORIG_CP chcp !ORIG_CP! >nul
 endlocal
 exit /b 0
