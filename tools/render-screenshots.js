@@ -107,7 +107,7 @@ screens['secrets-menu'] = [
   line(),
   line('  ', k('[1]'), ' Show all scopes in ', h('dev')),
   line('  ', k('[2]'), ' Search scopes by name'),
-  line('  ', k('[3]'), ' Compare one scope across environments'),
+  line('  ', k('[3]'), ' One scope in every environment - compare it, update a key or access'),
   line('  ', k('[4]'), ' Create a new scope in ', h('dev')),
   line('  ', k('[F]'), ' Open a favourite'),
   line('  ', k('[B]'), ' Back'),
@@ -216,35 +216,42 @@ screens['scope'] = [
   ...choose(),
 ];
 
-const cmpEnv = (p, scope, keys, acls) => [
+// one scope per environment: numbered like a list, keys numbered the same everywhere
+const cmpEnv = (p, n, scope, keys, acls) => [
   line('  ', h(p.name), '  ', d(p.host)),
-  line('  ', d('  Scope  '), h(scope)),
-  line('  ', d('  Keys')),
-  ...keys.map(([n, t], i) => secretRow(i + 1, n, t)),
-  line('  ', d('  Access')),
-  ...acls.map(([n, r], i) => aclRow(i + 1, n, r)),
+  line(' ', k(L(String(n), 4)), '  ', h(scope)),
+  line('  ', d('      Keys')),
+  ...keys.map(([i, name, t]) => line('       ', k(L(String(i), 4)), '  ', P(name, 44), ' ', d(t))),
+  line('  ', d('      Access')),
+  ...acls.map(([prin, perm]) => {
+    const col = perm === 'MANAGE' ? br : perm === 'WRITE' ? wn : ok;
+    return line('           ', '  ', P(prin, 52), ' ', col(P(perm, 6)));
+  }),
   line(),
 ];
 screens['compare'] = [
   ...screen('analytics.*.secrets in every environment'),
   line(),
   line('  ', d('* is one of: dev test tst qa uat stg stage staging preprod prod prd')),
-  line('  ', d('Checking logins...')),
   line(),
-  ...cmpEnv(PROFILES[0], 'analytics.dev.secrets',
-    [['api_key', '2026-07-28 11:30 UTC'], ['service_account.json', '2026-05-02 08:15 UTC'],
-      ['warehouse_token', '2026-09-20 10:00 UTC']],
-    [['data-platform-admins', 'MANAGE'], ['analytics-engineers', 'WRITE'], ['analytics-readers', 'READ'],
-      ['7c1e9a52-3f4b-4d8e-9a61-2b5c8d0e4f17', 'MANAGE']]),
-  ...cmpEnv(PROFILES[1], 'analytics.qa.secrets',
-    [['api_key', '2026-08-04 09:12 UTC']],
+  ...cmpEnv(PROFILES[0], 1, 'analytics.dev.secrets',
+    [[1, 'api_key', '2026-07-28 11:30 UTC'], [2, 'service_account.json', '2026-05-02 08:15 UTC'],
+      [3, 'warehouse_token', '2026-09-20 10:00 UTC']],
+    [['data-platform-admins', 'MANAGE'], ['analytics-engineers', 'WRITE'], ['analytics-readers', 'READ']]),
+  ...cmpEnv(PROFILES[1], 2, 'analytics.qa.secrets',
+    [[1, 'api_key', '2026-08-04 09:12 UTC']],
     [['data-platform-admins', 'MANAGE'], ['analytics-readers', 'READ']]),
   line('  ', d('prod - skipped, not logged in')),
   line('  ', h('azure-sandbox'), '  ', d(PROFILES[3].host)),
   line('  ', d('  No matching scope here.')),
   line(),
+  line('  ', d('Keys have the same number in every environment.')),
   line(),
-  line('  ', d(' Press any key to continue...'), CURSOR),
+  line('  ', k('[U]'), ' Add or update a key in some or all of these scopes'),
+  line('  ', k('[G]'), ' Grant or change access in some or all of these scopes'),
+  line('  ', k('[O]'), ' Open one of them     ', k('[R]'), ' Reload     ', k('[B]'), ' Back'),
+  line(),
+  ...choose(),
 ];
 
 screens['new-profile'] = [

@@ -20,7 +20,7 @@ The front page shows the active profile and every profile in your `.databrickscf
 
 ## Secrets
 
-**S** on the front page opens Secrets. Show every scope in the workspace, search scope names in this workspace or every one you're logged in to, compare a scope across environments, create a scope, or open a favourite.
+**S** on the front page opens Secrets. Show every scope in the workspace, search scope names in this workspace or every one you're logged in to, see and change one scope in every environment, create a scope, or open a favourite.
 
 ![The Secrets menu](screenshots/secrets-menu.png)
 
@@ -50,13 +50,19 @@ Press **S** on a scope to save it as a favourite, and **S** again to remove it. 
 
 They're kept on your PC in `%LOCALAPPDATA%\brickbat\favourites.txt`, one scope per line.
 
-## Comparing a scope across environments
+## One scope in every environment
 
-Press **3** in the Secrets menu, or **E** on a scope. When the scope name contains an environment word, like the `dev` in `analytics.dev.secrets`, BrickBat swaps it for each of the others and shows the keys and access it finds in every workspace you're logged in to.
+Press **3** in the Secrets menu and type the scope's name, or press **E** on a scope. BrickBat looks it up in every workspace you're logged in to and shows the keys and access of each one on one screen. When the scope name contains an environment word, like the `dev` in `analytics.dev.secrets`, it swaps it for each of the others. The word can be set off by dots, underscores or dashes, so `ingest_dev` matches `ingest_prod` too.
 
 ![One scope in every environment](screenshots/compare.png)
 
-The word can be set off by dots, underscores or dashes, so `ingest_dev` matches `ingest_prod` too.
+Each scope gets a number, and each key has the same number in every environment. From here:
+
+- **U** adds or updates one key. Type the key's number, or a new key name, then pick the scopes by number, or **A** for all.
+- **G** gives one user, group or service principal the same access in the scopes you pick.
+- **O** opens one of the scopes, and **R** reloads the screen.
+
+So to give `api_key` a new value in dev, qa and prod: **S**, **3**, the scope name, **U**, the key's number, **A**, then type the value for each environment. After a change the screen reloads, so you can see the new update times.
 
 ## Tables
 
