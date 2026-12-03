@@ -639,7 +639,7 @@ echo(
 for /l %%i in (1,1,!T_N!) do call :list_set_row %%i
 if defined _akv echo   !cDim!Left out - Azure Key Vault scopes get their secrets in the Key Vault:!_akv!!c0!
 echo(
-echo   !cKey![T]!c0! Type or paste a value for each scope - the CLI asks once per scope, hidden
+echo   !cKey![T]!c0! Type or paste a value for each scope - asked once per scope, hidden
 echo   !cKey![F]!c0! The same value for every scope, read from a file
 echo   !cKey![B]!c0! Back
 echo(
@@ -3961,7 +3961,7 @@ rem Clears stray keys and says how to paste. _flush = leftover keys from a paste
 rem breaks can be dropped after each value - not where PowerShell is blocked
 set "_flush=1"
 powershell -NoProfile -NonInteractive -Command "$Host.UI.RawUI.FlushInputBuffer()" >nul 2>&1 || set "_flush="
-echo   !cDim!The CLI asks for the value now. Paste with right-click or Ctrl+V, then press Enter.!c0!
+echo   !cDim!You are asked for the value now, hidden. Paste with right-click or Ctrl+V, then press Enter.!c0!
 if defined _flush (
   echo   !cDim!One line only. For a value with line breaks, use F instead.!c0!
 ) else (
@@ -3970,16 +3970,35 @@ if defined _flush (
 exit /b 0
 
 :put_typed
-rem SCOPE, KEY, SP -> _rc. The CLI asks for the value itself, hidden - BrickBat never sees it.
-rem It hides the value only where it may use colours: with NO_COLOR, TERM=dumb or Git Bash
-rem it reads the console in clear instead, so those are cleared for this call. The log
-rem level is pinned too, because debug logging would print the value.
+rem SCOPE, KEY, SP -> _rc. PowerShell reads the value, hidden, and writes it straight to the
+rem CLI's input - it never lands in a variable or file of BrickBat. Not the CLI's own prompt:
+rem that reads raw key presses, and pasted characters typed with AltGr, like ~ on Danish and
+rem other keyboards, can get lost there. The prompt line is erased after Enter, as the CLI
+rem does. 90 = PowerShell can't do it here, 91 = nothing typed.
+rem The log level is pinned, because debug logging would print the value.
+if not defined _flush goto :put_typed_cli
+set "BB_SCOPE=!SCOPE!"
+set "BB_KEY=!KEY!"
+set "BB_PROF=!SP!"
+powershell -NoProfile -Command "$ErrorActionPreference='Stop'; if ($ExecutionContext.SessionState.LanguageMode -ne 'FullLanguage') { exit 90 }; $s = Read-Host -AsSecureString -Prompt '   Value'; try { $r = $Host.UI.RawUI; $w = $r.BufferSize.Width; $n = [Math]::Ceiling((10 + $s.Length) / $w); $c = $r.CursorPosition; $c.X = 0; $c.Y = [Math]::Max(0, $c.Y - $n); $r.CursorPosition = $c; [Console]::Write(' ' * ($w * $n - 1)); $r.CursorPosition = $c } catch {}; if ($s.Length -eq 0) { exit 91 }; $m = [Runtime.InteropServices.Marshal]; $b = $m::SecureStringToBSTR($s); try { $v = $m::PtrToStringBSTR($b) } finally { $m::ZeroFreeBSTR($b) }; $d = (New-Object Text.UTF8Encoding $false).GetBytes($v); $v = $null; $q = [char]34; $i = New-Object Diagnostics.ProcessStartInfo; $i.FileName = (Get-Command databricks -CommandType Application -TotalCount 1).Source; $i.Arguments = 'secrets put-secret ' + $q + $env:BB_SCOPE + $q + ' ' + $q + $env:BB_KEY + $q + ' -p ' + $q + $env:BB_PROF + $q + ' --log-level error'; $i.UseShellExecute = $false; $i.RedirectStandardInput = $true; $p = [Diagnostics.Process]::Start($i); $p.StandardInput.BaseStream.Write($d, 0, $d.Length); $p.StandardInput.Close(); [Array]::Clear($d, 0, $d.Length); $p.WaitForExit(); exit $p.ExitCode"
+set "_rc=!errorlevel!"
+set "BB_SCOPE="
+set "BB_KEY="
+set "BB_PROF="
+if "!_rc!"=="90" goto :put_typed_cli
+if "!_rc!"=="91" echo   !cWarn!Nothing was typed.!c0!
+goto :put_typed_flush
+:put_typed_cli
+rem Where PowerShell is blocked, the CLI asks for the value itself. It hides the value only
+rem where it may use colours: with NO_COLOR, TERM=dumb or Git Bash it reads the console in
+rem clear instead, so those are cleared for this call.
 setlocal
 set "NO_COLOR="
 if /i "!TERM!"=="dumb" set "TERM="
 set "MSYSTEM="
 databricks secrets put-secret "!SCOPE!" "!KEY!" -p "!SP!" --log-level error
 endlocal & set "_rc=%errorlevel%"
+:put_typed_flush
 rem Drop keys left over from a paste with line breaks, so they can't reach the next prompts
 if defined _flush powershell -NoProfile -NonInteractive -Command "$Host.UI.RawUI.FlushInputBuffer()" >nul 2>&1
 exit /b 0

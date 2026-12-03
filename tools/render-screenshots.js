@@ -183,7 +183,7 @@ screens['scope-set'] = [
   planRow(6, wn('replaces the current value')),
   planRow(8, ok('new key')),
   line(),
-  line('  ', k('[T]'), ' Type or paste a value for each scope - the CLI asks once per scope, hidden'),
+  line('  ', k('[T]'), ' Type or paste a value for each scope - asked once per scope, hidden'),
   line('  ', k('[F]'), ' The same value for every scope, read from a file'),
   line('  ', k('[B]'), ' Back'),
   line(),

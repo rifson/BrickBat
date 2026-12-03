@@ -42,7 +42,7 @@ From a list of 20 scopes or fewer, **U** adds or updates one key in the scopes y
 
 ![Adding a key in three environments](screenshots/scope-set.png)
 
-When you type the value, the CLI asks once per scope, with the environment named above its prompt, so each environment can get its own value. To give every scope the same value, read it from a file.
+When you type the value, it is asked once per scope, hidden, with the environment named above its prompt, so each environment can get its own value. To give every scope the same value, read it from a file.
 
 ## Favourites
 
