@@ -4434,8 +4434,9 @@ for /l %%i in (1,1,%~2) do if "!_x!"=="%%i" set "PICK=%%i"
 exit /b 0
 
 :pad
-rem %1 = variable name, %2 = width up to 64. Pads with spaces, never cuts the value
-if not "!%~1:~%~2!"=="" exit /b 0
+rem %1 = variable name, %2 = width up to 64. Pads with spaces, never cuts the value. An
+rem empty one becomes all spaces: !x:~n! of an undefined x is ~n, not empty
+if defined %~1 if not "!%~1:~%~2!"=="" exit /b 0
 set "%~1=!%~1!                                                                "
 set "%~1=!%~1:~0,%~2!"
 exit /b 0
