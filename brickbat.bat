@@ -8,8 +8,9 @@ rem  * Log in, log out, switch or add a profile
 rem  * Secret scopes: list, search, favourites, compare across environments,
 rem    edit secrets and manage access
 rem  * Tables: browse catalogs and schemas, search tables, see the basics of a
-rem    table, and change its retention - one table or several at once, make it
-rem    append-only, and set how long dropped tables can be brought back
+rem    table and its history, change its retention - one table or several at
+rem    once - or make it append-only, and set how long dropped tables can be
+rem    brought back with UNDROP
 rem
 rem  Needs Windows 10 or 11. Double-click it or run it from a terminal - it
 rem  works from any folder, and offers to install the Databricks CLI if missing.
@@ -518,7 +519,7 @@ echo(
 if "!V_N!"=="0" goto :list_menu_empty
 if !V_N! leq !LOOKUP_LIMIT! goto :list_menu_small
 echo   !cKey![O]!c0! Open a scope     !cKey![F]!c0! Filter by name     !cKey![B]!c0! Back
-echo   !cDim!Filter down to !LOOKUP_LIMIT! scopes or fewer to look inside them for a key or someone's access.!c0!
+echo   !cDim!Filter down to !LOOKUP_LIMIT! scopes or fewer to look inside them or change several at once.!c0!
 echo(
 call :menu OFB
 if "!MENU_KEY!"=="O" goto :list_open
@@ -1439,31 +1440,32 @@ if "!DBX_KIND!"=="account" (
 call :screen "Tables"
 call :wh_load
 echo(
-echo   !cDim!Tables are named catalog.schema.table. Retention is set per Delta table, in two table!c0!
-echo   !cDim!properties: how far back its history goes, and how long VACUUM keeps files it no longer uses.!c0!
+echo   !cDim!Tables are named catalog.schema.table. Open one to see its basics and its history, change!c0!
+echo   !cDim!its retention or make it append-only. Retention is set per Delta table: how far back its!c0!
+echo   !cDim!history goes, and how long VACUUM keeps files it no longer uses.!c0!
 echo(
 echo   !cKey![1]!c0! Browse catalogs and schemas in !cHead!!DBX_PROFILE!!c0!
 echo   !cKey![2]!c0! Search tables by name
 echo   !cKey![3]!c0! Open by name - a catalog, a schema or a table
-echo   !cKey![4]!c0! Keep dropped tables - how long UNDROP can bring them back, per catalog or schema
-echo   !cKey![W]!c0! Pick the SQL warehouse that runs retention changes
+echo   !cKey![4]!c0! Dropped tables - how long UNDROP can bring them back, per catalog or schema
+echo   !cKey![W]!c0! Pick the SQL warehouse for changes and the history
 echo   !cKey![B]!c0! Back
 echo(
 echo   !cDim!SQL WAREHOUSE!c0!
 if defined WH_ID (
   echo   !WH_NAME!  !cDim!!WH_ID!!c0!
 ) else (
-  echo   !cDim!  None picked yet - BrickBat asks for one the first time you change retention.!c0!
+  echo   !cDim!  None picked yet - BrickBat asks for one the first time it needs one.!c0!
 )
 echo(
-echo   !cDim!Browsing and searching need no warehouse. A retention change runs ALTER TABLE on it,!c0!
+echo   !cDim!Browsing and searching need no warehouse. Changes and the history run as SQL on it,!c0!
 echo   !cDim!and a stopped warehouse starts for that.!c0!
 echo(
 call :menu 1234WB
 if "!MENU_KEY!"=="1" goto :tb_catalogs
-if "!MENU_KEY!"=="4" goto :ud
 if "!MENU_KEY!"=="2" goto :tb_search
 if "!MENU_KEY!"=="3" goto :tb_open_name
+if "!MENU_KEY!"=="4" goto :ud
 if "!MENU_KEY!"=="W" goto :tb_warehouse
 goto :main
 
@@ -1579,12 +1581,15 @@ set /p "Q_CAT=!c0!   Only in catalog (blank = every catalog): "
 if defined Q_CAT set "Q_CAT=!Q_CAT:"=!"
 if defined Q_CAT set "Q_CAT=!Q_CAT: =!"
 if defined Q_CAT (
+  set "_ok="
   call :bad_chars Q_CAT ""
-  if not errorlevel 1 (
-    echo   !cErr!Catalog names here may use letters, digits, - and _ only.!c0!
+  if errorlevel 1 if "!Q_CAT:.=!"=="!Q_CAT!" set "_ok=1"
+  if not defined _ok (
+    echo   !cErr!Type one catalog name - letters, digits, - and _, without dots.!c0!
     call :pause_any
     goto :tb_search
   )
+  for %%c in (a b c d e f g h i j k l m n o p q r s t u v w x y z) do set "Q_CAT=!Q_CAT:%%c=%%c!"
 )
 echo(
 echo   !cDim!Searching...!c0!
@@ -1670,7 +1675,7 @@ for /f "tokens=1-3 delims=." %%a in ("!_in!") do (
 if defined _n3 (
   set "TP_NAME=!_in!"
   set "TP_IDX="
-  set "TP_BACK=menu"
+  set "TP_BACK=name"
   goto :tp
 )
 set "TB_CAT=!_n1!"
@@ -1717,13 +1722,13 @@ if "!V_N!"=="0" goto :tl_menu_empty
 echo   !cKey![O]!c0! Open a table     !cKey![F]!c0! Filter by name     !cKey![B]!c0! Back
 echo   !cKey![R]!c0! Change the retention of some or all of them
 set "_mk=OFBR"
-if "!TL_BACK!"=="schemas" (
-  echo   !cKey![U]!c0! Keep dropped tables in !TB_CAT!.!TB_SCH! - for UNDROP
-  set "_mk=!_mk!U"
-)
 if defined _unk if !V_N! leq !LOOKUP_LIMIT! (
   echo   !cKey![V]!c0! Read the retention of these !V_N! tables - one call each
   set "_mk=!_mk!V"
+)
+if "!TL_BACK!"=="schemas" (
+  echo   !cKey![U]!c0! Dropped tables in !TB_CAT!.!TB_SCH! - how long UNDROP can bring them back
+  set "_mk=!_mk!U"
 )
 echo(
 call :menu !_mk!
@@ -1938,22 +1943,45 @@ call :ret_warn ""
 echo   !cDim!Table properties delta.logRetentionDuration and delta.deletedFileRetentionDuration.!c0!
 echo(
 echo   !cHead!WRITES!c0!
+rem Laid out like the retention above: the value, default when the property isn't set, what it means
+set "_o=off"
+set "_oc="
+set "_ad=rows can be added, changed and deleted"
 if /i "!TI_APP!"=="true" (
-  echo   !cDim!Append-only    !c0!!cWarn!on!c0!         !cDim!rows can only be added - UPDATE, DELETE and MERGE that change rows fail!c0!
-) else (
-  echo   !cDim!Append-only    !c0!off        !cDim!rows can be added, changed and deleted!c0!
+  set "_o=on"
+  set "_oc=!cWarn!"
+  set "_ad=rows can only be added - UPDATE, DELETE and MERGE that change rows fail"
 )
+set "_tag="
+if not defined TI_APP set "_tag=default"
+call :pad _o 10
+call :pad _tag 9
+echo   !cDim!Append-only    !c0!!_oc!!_o!!c0!!cDim!!_tag!!_ad!!c0!
 echo   !cDim!Table property delta.appendOnly.!c0!
 :tp_menu
-set "_al=Turn append-only on "
-if /i "!TI_APP!"=="true" set "_al=Turn append-only off"
+rem Only the actions that apply: retention and append-only on Delta tables, the history also
+rem on pipeline tables
 echo(
-echo   !cKey![R]!c0! Change retention           !cKey![H]!c0! History and files - every action on the table
-echo   !cKey![A]!c0! !_al!       !cKey![U]!c0! Keep dropped tables in this schema - for UNDROP
+set "_mk=CWULB"
+call :can_retain "!TI_TYPE!" "!TI_FMT!"
+if errorlevel 1 goto :tp_menu_hist
+set "_al=Turn append-only on"
+if /i "!TI_APP!"=="true" set "_al=Turn append-only off"
+echo   !cKey![R]!c0! Change retention           !cKey![A]!c0! !_al!
+set "_mk=!_mk!RA"
+:tp_menu_hist
+call :can_history "!TI_TYPE!" "!TI_FMT!"
+if errorlevel 1 goto :tp_menu_rest
+echo   !cKey![H]!c0! History and files - every action on the table
+set "_mk=!_mk!H"
+:tp_menu_rest
+set "_sch="
+for /f "tokens=1,2 delims=." %%a in ("!TI_NAME!") do set "_sch=%%a.%%b"
 echo   !cKey![C]!c0! Show the columns           !cKey![W]!c0! Open in Catalog Explorer
+echo   !cKey![U]!c0! Dropped tables in !_sch! - how long UNDROP can bring them back
 echo   !cKey![L]!c0! Reload                     !cKey![B]!c0! Back
 echo(
-call :menu RHACUWLB
+call :menu !_mk!
 if "!MENU_KEY!"=="R" goto :tp_ret
 if "!MENU_KEY!"=="A" goto :tp_app
 if "!MENU_KEY!"=="U" goto :tp_undrop
@@ -1965,6 +1993,7 @@ goto :tp_back
 
 :tp_back
 if "!TP_BACK!"=="list" goto :tl_show
+if "!TP_BACK!"=="name" goto :tb_open_name
 goto :tables_menu
 
 :tp_columns
@@ -2082,14 +2111,15 @@ for /f "tokens=1,2 delims=." %%a in ("!TI_NAME!") do set "UD_NAME=%%a.%%b"
 set "UD_BACK=table"
 goto :ud_set
 
-rem ---- keep dropped tables: how long UNDROP TABLE can bring back a table dropped in a
-rem      catalog or a schema - one ALTER CATALOG or ALTER SCHEMA
+rem ---- dropped tables: how long UNDROP TABLE can bring back a table dropped in a catalog
+rem      or a schema - one ALTER CATALOG or ALTER SCHEMA ... SET RETAIN DROPPED
 :ud
-call :screen "Keep dropped tables"
+call :screen "Dropped tables"
 echo(
-echo   A dropped managed table can be brought back with UNDROP TABLE for a while - 7 days by
-echo   default. Set how long per catalog, or per schema to override its catalog.
-echo   !cDim!For example  main          the catalog main!c0!
+echo   A dropped managed table can be brought back with UNDROP TABLE for 7 days, unless that is
+echo   changed for its catalog or its schema. A schema's own setting wins over its catalog's.
+echo(
+echo   !cDim!For example  main          the catalog main - its schemas without a setting of their own!c0!
 echo   !cDim!             main.sales    the schema main.sales!c0!
 echo(
 set "_in="
@@ -2108,7 +2138,8 @@ set "_n3="
 if defined _ok for /f "tokens=1-3 delims=." %%a in ("!_in!") do set "_n3=%%c"
 if defined _n3 set "_ok="
 if not defined _ok (
-  echo   !cErr!Type a catalog, or a catalog and a schema with a dot between - letters, digits, - and _.!c0!
+  echo   !cErr!Type a catalog or catalog.schema - letters, digits, - and _. It is set per catalog or!c0!
+  echo   !cErr!schema, not per table.!c0!
   call :pause_any
   goto :ud
 )
@@ -2127,17 +2158,20 @@ for /f "tokens=1,2 delims=." %%a in ("!UD_NAME!") do (
 if defined _n2 (
   set "UD_KIND=schema"
   set "UD_SQL=ALTER SCHEMA `!_n1!`.`!_n2!`"
+  set "UD_WHO=own the schema or its catalog, or have MANAGE on one of them"
 ) else (
   set "UD_KIND=catalog"
   set "UD_SQL=ALTER CATALOG `!_n1!`"
+  set "UD_WHO=own the catalog, or have MANAGE on it"
 )
-call :screen "Keep dropped tables in !UD_NAME!"
+call :screen "Dropped tables in !UD_NAME!"
 echo(
-echo   How long can a managed table dropped in the !UD_KIND! !cHead!!UD_NAME!!c0! be brought back
-echo   with UNDROP TABLE?
-echo   !cDim!7 to 30 days, or 0 to turn UNDROP off. Databricks keeps them 7 days by default.!c0!
-if "!UD_KIND!"=="schema" echo   !cDim!A schema without a setting of its own follows its catalog.!c0!
-echo   !cDim!Needs a SQL warehouse that runs Databricks Runtime 17.3 or later - a preview feature.!c0!
+echo   For how many days can a managed table dropped in the !UD_KIND! !cHead!!UD_NAME!!c0! be brought back
+echo   with UNDROP TABLE? 7 to 30, or 0 to turn UNDROP off.
+echo   !cDim!Databricks keeps them 7 days unless someone changed it - BrickBat can't read the setting.!c0!
+if "!UD_KIND!"=="schema" echo   !cDim!A setting here wins over the one of the catalog !_n1!.!c0!
+if "!UD_KIND!"=="catalog" echo   !cDim!Schemas in !_n1! with a setting of their own keep theirs.!c0!
+echo   !cDim!It counts for tables dropped from now on - tables dropped before keep the time they had.!c0!
 echo(
 :ud_ask
 set "_in="
@@ -2148,7 +2182,8 @@ if not defined _in goto :ud_back
 set "_in=!_in: =!"
 if not defined _in goto :ud_back
 set "_bad="
-for /f "delims=0123456789" %%x in ("!_in!") do set "_bad=1"
+call :only_digits _in
+if errorlevel 1 set "_bad=1"
 if not defined _bad if not "!_in:~2!"=="" set "_bad=1"
 if not defined _bad if "!_in:~0,1!"=="0" if not "!_in!"=="0" set "_in=!_in:~1!"
 if not defined _bad (
@@ -2162,22 +2197,28 @@ if defined _bad (
 set "UD_DAYS=!_in!"
 call :wh_ensure
 if errorlevel 1 goto :ud_back
-call :screen "Keep dropped tables in !UD_NAME!"
+set "SQL_STMT=!UD_SQL! SET RETAIN DROPPED TO !UD_DAYS! DAYS"
+call :screen "Dropped tables in !UD_NAME!"
 echo(
 if "!UD_DAYS!"=="0" (
-  echo   !cWarn!UNDROP is turned off for tables dropped in !UD_NAME! from now on. The files of a!c0!
-  echo   !cWarn!dropped managed table are deleted within 48 hours, and it can't be brought back.!c0!
+  echo   !cWarn!Tables dropped in !UD_NAME! from now on can't be brought back with UNDROP TABLE -!c0!
+  echo   !cWarn!their files are deleted within 48 hours.!c0!
 ) else (
-  echo   Tables dropped in !UD_NAME! can be brought back with UNDROP TABLE for !UD_DAYS! days.
+  echo   Tables dropped in !UD_NAME! from now on can be brought back with UNDROP TABLE for !UD_DAYS! days.
 )
+echo   !cDim!Tables dropped before keep the time they had.!c0!
 echo(
-echo   !cDim!This runs !UD_SQL! SET RETAIN DROPPED TO !UD_DAYS! DAYS on SQL warehouse!c0!
-echo   !cDim!!WH_NAME!. It needs you to own the !UD_KIND!, or have MANAGE on it.!c0!
-echo   Keep dropped tables in !cHead!!UD_NAME!!c0! for !cHead!!UD_DAYS! days!c0!?
+echo   !cDim!This runs !SQL_STMT! on SQL warehouse !WH_NAME!.!c0!
+echo   !cDim!It needs you to !UD_WHO!.!c0!
+echo   !cDim!It is in public preview - where it isn't available yet, the warehouse answers with an error.!c0!
+if "!UD_DAYS!"=="0" (
+  echo   Turn UNDROP off for !cHead!!UD_NAME!!c0!?
+) else (
+  echo   Keep dropped tables in !cHead!!UD_NAME!!c0! for !cHead!!UD_DAYS! days!c0!?
+)
 call :confirm
 if not defined CONFIRMED goto :ud_back
 echo(
-set "SQL_STMT=!UD_SQL! SET RETAIN DROPPED TO !UD_DAYS! DAYS"
 set "_rf="
 call :sql_run
 if errorlevel 1 set "_rf=1"
@@ -2185,8 +2226,10 @@ echo(
 if defined _rf (
   echo   !cErr!!SQL_ERR!!c0!
   echo   !cDim!Nothing was changed.!c0!
+) else if "!UD_DAYS!"=="0" (
+  echo   !cOk!UNDROP is off for tables dropped in !UD_NAME! from now on.!c0!
 ) else (
-  echo   !cOk!Tables dropped in !UD_NAME! are kept !UD_DAYS! days for UNDROP.!c0!
+  echo   !cOk!Tables dropped in !UD_NAME! from now on can be brought back for !UD_DAYS! days.!c0!
 )
 call :pause_any
 :ud_back
@@ -3770,7 +3813,7 @@ if "!WL_N!"=="0" (
   call :pause_any
   exit /b 1
 )
-echo   Retention changes and the history run as SQL on the warehouse you pick.
+echo   Changes and the history run as SQL on the warehouse you pick.
 echo   !cDim!A stopped warehouse starts for them, and stops again after its auto-stop time.!c0!
 echo(
 for /l %%i in (1,1,!WL_N!) do call :wl_row %%i
@@ -4325,7 +4368,7 @@ findstr /i /c:"PERMISSION_DENIED" /c:"does not have" /c:"not authorized" /c:"INS
 if not errorlevel 1 (
   if "%~1"=="tables" (
     echo   !cDim!Your user is missing a privilege. Seeing a table needs USE CATALOG, USE SCHEMA and a!c0!
-    echo   !cDim!privilege on the table, like SELECT. Changing its retention needs ownership or MANAGE.!c0!
+    echo   !cDim!privilege on the table, like SELECT. Changing a table needs ownership or MANAGE on it.!c0!
   ) else echo   !cDim!Your user is missing a permission for this. Access changes need MANAGE, secret changes WRITE.!c0!
 )
 findstr /i /c:"refresh token" /c:"invalid_grant" /c:"auth login" /c:"default credentials" "%ERRF%" >nul 2>&1
