@@ -8,7 +8,8 @@ rem  * Log in, log out, switch or add a profile
 rem  * Secret scopes: list, search, favourites, compare across environments,
 rem    edit secrets and manage access
 rem  * Tables: browse catalogs and schemas, search tables, see the basics of a
-rem    table, and change its retention - one table or several at once
+rem    table, and change its retention - one table or several at once, make it
+rem    append-only, and set how long dropped tables can be brought back
 rem
 rem  Needs Windows 10 or 11. Double-click it or run it from a terminal - it
 rem  works from any folder, and offers to install the Databricks CLI if missing.
@@ -1444,6 +1445,7 @@ echo(
 echo   !cKey![1]!c0! Browse catalogs and schemas in !cHead!!DBX_PROFILE!!c0!
 echo   !cKey![2]!c0! Search tables by name
 echo   !cKey![3]!c0! Open by name - a catalog, a schema or a table
+echo   !cKey![4]!c0! Keep dropped tables - how long UNDROP can bring them back, per catalog or schema
 echo   !cKey![W]!c0! Pick the SQL warehouse that runs retention changes
 echo   !cKey![B]!c0! Back
 echo(
@@ -1457,8 +1459,9 @@ echo(
 echo   !cDim!Browsing and searching need no warehouse. A retention change runs ALTER TABLE on it,!c0!
 echo   !cDim!and a stopped warehouse starts for that.!c0!
 echo(
-call :menu 123WB
+call :menu 1234WB
 if "!MENU_KEY!"=="1" goto :tb_catalogs
+if "!MENU_KEY!"=="4" goto :ud
 if "!MENU_KEY!"=="2" goto :tb_search
 if "!MENU_KEY!"=="3" goto :tb_open_name
 if "!MENU_KEY!"=="W" goto :tb_warehouse
@@ -1714,12 +1717,21 @@ if "!V_N!"=="0" goto :tl_menu_empty
 echo   !cKey![O]!c0! Open a table     !cKey![F]!c0! Filter by name     !cKey![B]!c0! Back
 echo   !cKey![R]!c0! Change the retention of some or all of them
 set "_mk=OFBR"
+if "!TL_BACK!"=="schemas" (
+  echo   !cKey![U]!c0! Keep dropped tables in !TB_CAT!.!TB_SCH! - for UNDROP
+  set "_mk=!_mk!U"
+)
 if defined _unk if !V_N! leq !LOOKUP_LIMIT! (
   echo   !cKey![V]!c0! Read the retention of these !V_N! tables - one call each
-  set "_mk=OFBRV"
+  set "_mk=!_mk!V"
 )
 echo(
 call :menu !_mk!
+if "!MENU_KEY!"=="U" (
+  set "UD_NAME=!TB_CAT!.!TB_SCH!"
+  set "UD_BACK=list"
+  goto :ud_set
+)
 if "!MENU_KEY!"=="O" goto :tl_open
 if "!MENU_KEY!"=="F" goto :tl_filter
 if "!MENU_KEY!"=="R" goto :tl_ret
@@ -1924,14 +1936,27 @@ set "_nl=!TI_LOG!"
 set "_nd=!TI_DEL!"
 call :ret_warn ""
 echo   !cDim!Table properties delta.logRetentionDuration and delta.deletedFileRetentionDuration.!c0!
+echo(
+echo   !cHead!WRITES!c0!
+if /i "!TI_APP!"=="true" (
+  echo   !cDim!Append-only    !c0!!cWarn!on!c0!         !cDim!rows can only be added - UPDATE, DELETE and MERGE that change rows fail!c0!
+) else (
+  echo   !cDim!Append-only    !c0!off        !cDim!rows can be added, changed and deleted!c0!
+)
+echo   !cDim!Table property delta.appendOnly.!c0!
 :tp_menu
+set "_al=Turn append-only on "
+if /i "!TI_APP!"=="true" set "_al=Turn append-only off"
 echo(
 echo   !cKey![R]!c0! Change retention           !cKey![H]!c0! History and files - every action on the table
+echo   !cKey![A]!c0! !_al!       !cKey![U]!c0! Keep dropped tables in this schema - for UNDROP
 echo   !cKey![C]!c0! Show the columns           !cKey![W]!c0! Open in Catalog Explorer
 echo   !cKey![L]!c0! Reload                     !cKey![B]!c0! Back
 echo(
-call :menu RHCWLB
+call :menu RHACUWLB
 if "!MENU_KEY!"=="R" goto :tp_ret
+if "!MENU_KEY!"=="A" goto :tp_app
+if "!MENU_KEY!"=="U" goto :tp_undrop
 if "!MENU_KEY!"=="H" goto :th
 if "!MENU_KEY!"=="C" goto :tp_columns
 if "!MENU_KEY!"=="W" goto :tp_explorer
@@ -1998,6 +2023,176 @@ if "!_rc!"=="0" (
 )
 call :pause_any
 goto :tp
+
+rem ---- append-only: the table property delta.appendOnly - one ALTER TABLE --------
+:tp_app
+echo(
+call :can_retain "!TI_TYPE!" "!TI_FMT!"
+if errorlevel 1 (
+  echo   !cWarn!Append-only is set on Delta tables only - this is a !_why!.!c0!
+  call :pause_any
+  goto :tp_show
+)
+call :sql_name "!TI_NAME!"
+if errorlevel 1 (
+  echo   !cErr!BrickBat changes tables whose names use letters, digits, - and _ only.!c0!
+  call :pause_any
+  goto :tp_show
+)
+call :wh_ensure
+if errorlevel 1 goto :tp_show
+set "_av=true"
+set "_aw=on"
+if /i "!TI_APP!"=="true" (
+  set "_av=false"
+  set "_aw=off"
+)
+call :screen "Append-only for !TI_NAME!"
+echo(
+if "!_av!"=="true" (
+  echo   With append-only on, rows can only be added to !TI_NAME!.
+  echo   !cDim!UPDATE, DELETE and MERGE that change or remove rows fail, and so does overwriting!c0!
+  echo   !cDim!the table. INSERT, appends, OPTIMIZE and VACUUM still work.!c0!
+) else (
+  echo   With append-only off, the rows of !TI_NAME! can be changed and deleted again.
+)
+echo(
+echo   !cDim!This runs ALTER TABLE on SQL warehouse !WH_NAME!. It needs you to own the table,!c0!
+echo   !cDim!or have MANAGE on it.!c0!
+echo   Turn append-only !cHead!!_aw!!c0! for !cHead!!TI_NAME!!c0!?
+call :confirm
+if not defined CONFIRMED goto :tp_show
+echo(
+set "SQL_STMT=ALTER TABLE !_q! SET TBLPROPERTIES ('delta.appendOnly' = '!_av!')"
+set "_rf="
+call :sql_run
+if errorlevel 1 set "_rf=1"
+echo(
+if defined _rf (
+  echo   !cErr!!SQL_ERR!!c0!
+  echo   !cDim!Nothing was changed.!c0!
+) else (
+  echo   !cOk!Append-only is !_aw! for !TI_NAME!.!c0!
+)
+call :pause_any
+goto :tp
+
+:tp_undrop
+for /f "tokens=1,2 delims=." %%a in ("!TI_NAME!") do set "UD_NAME=%%a.%%b"
+set "UD_BACK=table"
+goto :ud_set
+
+rem ---- keep dropped tables: how long UNDROP TABLE can bring back a table dropped in a
+rem      catalog or a schema - one ALTER CATALOG or ALTER SCHEMA
+:ud
+call :screen "Keep dropped tables"
+echo(
+echo   A dropped managed table can be brought back with UNDROP TABLE for a while - 7 days by
+echo   default. Set how long per catalog, or per schema to override its catalog.
+echo   !cDim!For example  main          the catalog main!c0!
+echo   !cDim!             main.sales    the schema main.sales!c0!
+echo(
+set "_in="
+set /p "_in=!c0!   Catalog or catalog.schema (blank = back): "
+if not defined _in goto :tables_menu
+set "_in=!_in:"=!"
+if not defined _in goto :tables_menu
+set "_in=!_in: =!"
+if not defined _in goto :tables_menu
+if "!_in:~-1!"=="." set "_in=!_in:~0,-1!"
+if not defined _in goto :tables_menu
+set "_ok="
+call :bad_chars _in ""
+if errorlevel 1 if "!_in:..=!"=="!_in!" if not "!_in:~0,1!"=="." set "_ok=1"
+set "_n3="
+if defined _ok for /f "tokens=1-3 delims=." %%a in ("!_in!") do set "_n3=%%c"
+if defined _n3 set "_ok="
+if not defined _ok (
+  echo   !cErr!Type a catalog, or a catalog and a schema with a dot between - letters, digits, - and _.!c0!
+  call :pause_any
+  goto :ud
+)
+for %%c in (a b c d e f g h i j k l m n o p q r s t u v w x y z) do set "_in=!_in:%%c=%%c!"
+set "UD_NAME=!_in!"
+set "UD_BACK=menu"
+
+:ud_set
+rem UD_NAME = catalog or catalog.schema, UD_BACK = where to go after
+set "_n1="
+set "_n2="
+for /f "tokens=1,2 delims=." %%a in ("!UD_NAME!") do (
+  set "_n1=%%a"
+  set "_n2=%%b"
+)
+if defined _n2 (
+  set "UD_KIND=schema"
+  set "UD_SQL=ALTER SCHEMA `!_n1!`.`!_n2!`"
+) else (
+  set "UD_KIND=catalog"
+  set "UD_SQL=ALTER CATALOG `!_n1!`"
+)
+call :screen "Keep dropped tables in !UD_NAME!"
+echo(
+echo   How long can a managed table dropped in the !UD_KIND! !cHead!!UD_NAME!!c0! be brought back
+echo   with UNDROP TABLE?
+echo   !cDim!7 to 30 days, or 0 to turn UNDROP off. Databricks keeps them 7 days by default.!c0!
+if "!UD_KIND!"=="schema" echo   !cDim!A schema without a setting of its own follows its catalog.!c0!
+echo   !cDim!Needs a SQL warehouse that runs Databricks Runtime 17.3 or later - a preview feature.!c0!
+echo(
+:ud_ask
+set "_in="
+set /p "_in=!c0!   Days (blank = back): "
+if not defined _in goto :ud_back
+set "_in=!_in:"=!"
+if not defined _in goto :ud_back
+set "_in=!_in: =!"
+if not defined _in goto :ud_back
+set "_bad="
+for /f "delims=0123456789" %%x in ("!_in!") do set "_bad=1"
+if not defined _bad if not "!_in:~2!"=="" set "_bad=1"
+if not defined _bad if "!_in:~0,1!"=="0" if not "!_in!"=="0" set "_in=!_in:~1!"
+if not defined _bad (
+  if !_in! lss 7 if not "!_in!"=="0" set "_bad=1"
+  if !_in! gtr 30 set "_bad=1"
+)
+if defined _bad (
+  echo   !cErr!Type a number of days from 7 to 30, or 0 to turn UNDROP off.!c0!
+  goto :ud_ask
+)
+set "UD_DAYS=!_in!"
+call :wh_ensure
+if errorlevel 1 goto :ud_back
+call :screen "Keep dropped tables in !UD_NAME!"
+echo(
+if "!UD_DAYS!"=="0" (
+  echo   !cWarn!UNDROP is turned off for tables dropped in !UD_NAME! from now on. The files of a!c0!
+  echo   !cWarn!dropped managed table are deleted within 48 hours, and it can't be brought back.!c0!
+) else (
+  echo   Tables dropped in !UD_NAME! can be brought back with UNDROP TABLE for !UD_DAYS! days.
+)
+echo(
+echo   !cDim!This runs !UD_SQL! SET RETAIN DROPPED TO !UD_DAYS! DAYS on SQL warehouse!c0!
+echo   !cDim!!WH_NAME!. It needs you to own the !UD_KIND!, or have MANAGE on it.!c0!
+echo   Keep dropped tables in !cHead!!UD_NAME!!c0! for !cHead!!UD_DAYS! days!c0!?
+call :confirm
+if not defined CONFIRMED goto :ud_back
+echo(
+set "SQL_STMT=!UD_SQL! SET RETAIN DROPPED TO !UD_DAYS! DAYS"
+set "_rf="
+call :sql_run
+if errorlevel 1 set "_rf=1"
+echo(
+if defined _rf (
+  echo   !cErr!!SQL_ERR!!c0!
+  echo   !cDim!Nothing was changed.!c0!
+) else (
+  echo   !cOk!Tables dropped in !UD_NAME! are kept !UD_DAYS! days for UNDROP.!c0!
+)
+call :pause_any
+:ud_back
+if "!UD_BACK!"=="list" goto :tl_show
+if "!UD_BACK!"=="table" goto :tp_show
+goto :tables_menu
 
 rem ---- the history of a table: its files now, and every action on it -------------
 rem  Two SQL statements on the warehouse: DESCRIBE DETAIL for the files and size,
@@ -3269,7 +3464,7 @@ exit /b 0
 :load_table
 rem %1 = full name -> TI_* its basics and retention, TC_N, TC_NAME_i and TC_TYPE_i its
 rem columns - one call. Top-level keys are two spaces in, a column's own keys six
-for %%v in (NAME TYPE FMT OWNER CAT CBY UAT UBY LOC COMMENT LOG DEL PO) do set "TI_%%v="
+for %%v in (NAME TYPE FMT OWNER CAT CBY UAT UBY LOC COMMENT LOG DEL PO APP) do set "TI_%%v="
 set "TC_N=0"
 call :dbx tables get "%~1" -p "!DBX_PROFILE!" -o json
 if not "!DBX_RC!"=="0" exit /b 1
@@ -3296,6 +3491,7 @@ for /f "usebackq tokens=1,* delims=:" %%a in ("%OUTF%") do (
   if "!_sec!"=="properties" (
     if "!_k!"=="delta.logRetentionDuration" call :ti_set LOG
     if "!_k!"=="delta.deletedFileRetentionDuration" call :ti_set DEL
+    if "!_k!"=="delta.appendOnly" call :ti_set APP
   )
   if "!_sec!"=="effective_predictive_optimization_flag" if "!_k!"=="value" call :ti_set PO
   if "!_sec!"=="columns" if "!_r:~0,6!"=="      " if not "!_r:~6,1!"==" " (

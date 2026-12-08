@@ -89,6 +89,16 @@ Time travel needs both the history and the files, so it reaches back as far as t
 
 Views, materialized views, streaming tables and tables that aren't Delta are left out. Pipelines manage their own tables, so set the properties in the pipeline.
 
+### Append-only
+
+**A** on a Delta table turns append-only on or off, with the table property `delta.appendOnly`. When it is on, rows can only be added: `UPDATE`, `DELETE` and `MERGE` that change or remove rows fail, and so does overwriting the table. `INSERT`, appends, `OPTIMIZE` and `VACUUM` still work. The table shows under **Writes** whether it is on.
+
+### Keep dropped tables
+
+A dropped managed table can be brought back with `UNDROP TABLE` for 7 days by default. **4** in Tables sets how long for a catalog or a schema, and **U** does it for the schema of the table list or of the table you have open. Type 7 to 30 days, or 0 to turn `UNDROP` off: then the files of a dropped table are deleted within 48 hours. A schema without a setting of its own follows its catalog.
+
+BrickBat runs `ALTER CATALOG ... SET RETAIN DROPPED TO n DAYS` or `ALTER SCHEMA ...` the same way. This is a preview feature in Databricks and needs a SQL warehouse on Databricks Runtime 17.3 or later. You need to own the catalog or schema, or have MANAGE on it.
+
 ### History and files
 
 **H** on a table shows how many files it has now and their size, and its newest versions: when, who, what operation, and that operation's parameters and metrics, like the rows written or the files `VACUUM` deleted. **F** filters by operation, for example `VACUUM` or `TBLPROPERTIES`, and **V** shows everything about one version.
@@ -97,7 +107,7 @@ Views, materialized views, streaming tables and tables that aren't Delta are lef
 
 ### The SQL warehouse
 
-Browsing and searching use the Unity Catalog API. Changing retention runs `ALTER TABLE`, and the history runs `DESCRIBE DETAIL` and `DESCRIBE HISTORY`, so those need a SQL warehouse. BrickBat asks for one the first time and remembers it per workspace; **W** in Tables picks another. A stopped warehouse starts for the statement, and BrickBat waits up to five minutes.
+Browsing and searching use the Unity Catalog API. Changing retention or append-only runs `ALTER TABLE`, keeping dropped tables runs `ALTER CATALOG` or `ALTER SCHEMA`, and the history runs `DESCRIBE DETAIL` and `DESCRIBE HISTORY`, so those need a SQL warehouse. BrickBat asks for one the first time and remembers it per workspace; **W** in Tables picks another. A stopped warehouse starts for the statement, and BrickBat waits up to five minutes.
 
 You need CAN USE on the warehouse. Changing retention needs you to own the table or have MANAGE on it, and reading its history needs SELECT.
 

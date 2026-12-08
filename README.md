@@ -17,6 +17,8 @@ A menu for the Databricks CLI in the Windows terminal.
 - See one scope in dev, qa and prod side by side, and update a key in all of them from there
 - Browse catalogs and schemas, search tables by name, and see the basics of a table
 - See and change a Delta table's retention, for one table or a whole schema at once
+- Make a Delta table append-only, or turn that off again
+- Set how long dropped tables can be brought back with UNDROP, per catalog or schema
 - A table's history: its files and size, and every action on it, like writes, OPTIMIZE and VACUUM
 - Works with AWS, Azure and Google Cloud workspaces
 
