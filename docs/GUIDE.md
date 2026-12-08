@@ -74,7 +74,7 @@ A schema's tables are listed with their type and their two retention settings. S
 
 ![The tables in a schema, with their retention](screenshots/tables-list.png)
 
-A table shows its type and format, owner, when it was created and last changed, where its files are, its comment, its columns and whether predictive optimization looks after it. Below that is its retention.
+A table shows its type and format, owner, when it was created and last changed, where its files are, its comment, its columns and whether predictive optimization looks after it. Below that are its retention and whether it is append-only. The menu shows only what applies to it: retention and append-only on Delta tables, the history also on pipeline tables.
 
 ![One table](screenshots/table.png)
 
@@ -91,13 +91,17 @@ Views, materialized views, streaming tables and tables that aren't Delta are lef
 
 ### Append-only
 
-**A** on a Delta table turns append-only on or off, with the table property `delta.appendOnly`. When it is on, rows can only be added: `UPDATE`, `DELETE` and `MERGE` that change or remove rows fail, and so does overwriting the table. `INSERT`, appends, `OPTIMIZE` and `VACUUM` still work. The table shows under **Writes** whether it is on.
+**A** on a Delta table turns append-only on or off, with the table property `delta.appendOnly`. When it is on, rows can only be added: `UPDATE`, `DELETE` and `MERGE` that change or remove rows fail, and so does overwriting the table. `INSERT`, appends, `OPTIMIZE` and `VACUUM` still work. The table shows under **Writes** whether it is on, and the key says what pressing it does: **Turn append-only on** or **off**.
 
-### Keep dropped tables
+### Dropped tables
 
-A dropped managed table can be brought back with `UNDROP TABLE` for 7 days by default. **4** in Tables sets how long for a catalog or a schema, and **U** does it for the schema of the table list or of the table you have open. Type 7 to 30 days, or 0 to turn `UNDROP` off: then the files of a dropped table are deleted within 48 hours. A schema without a setting of its own follows its catalog.
+A dropped managed table can be brought back with `UNDROP TABLE` for 7 days, unless that is changed for its catalog or its schema. **4** in Tables sets it for a catalog or a schema you type, and **U** for the schema of the table list or of the table you have open. Type 7 to 30 days, or 0 to turn `UNDROP` off: the files of a table dropped after that are deleted within 48 hours.
 
-BrickBat runs `ALTER CATALOG ... SET RETAIN DROPPED TO n DAYS` or `ALTER SCHEMA ...` the same way. This is a preview feature in Databricks and needs a SQL warehouse on Databricks Runtime 17.3 or later. You need to own the catalog or schema, or have MANAGE on it.
+- A schema's own setting wins over its catalog's. Setting a catalog leaves its schemas with a setting of their own as they are.
+- The new time counts for tables dropped from now on. Tables dropped before keep the time they had, so a longer time can't save a table that is about to go.
+- BrickBat can't read the current setting, so it isn't shown.
+
+BrickBat runs `ALTER CATALOG ... SET RETAIN DROPPED TO n DAYS` or `ALTER SCHEMA ...` on the SQL warehouse. It needs you to own the catalog, or have MANAGE on it; for a schema, ownership or MANAGE on the schema or its catalog works too. This is in public preview in Databricks: where it isn't available yet, the warehouse answers with an error and nothing changes.
 
 ### History and files
 
@@ -107,9 +111,9 @@ BrickBat runs `ALTER CATALOG ... SET RETAIN DROPPED TO n DAYS` or `ALTER SCHEMA 
 
 ### The SQL warehouse
 
-Browsing and searching use the Unity Catalog API. Changing retention or append-only runs `ALTER TABLE`, keeping dropped tables runs `ALTER CATALOG` or `ALTER SCHEMA`, and the history runs `DESCRIBE DETAIL` and `DESCRIBE HISTORY`, so those need a SQL warehouse. BrickBat asks for one the first time and remembers it per workspace; **W** in Tables picks another. A stopped warehouse starts for the statement, and BrickBat waits up to five minutes.
+Browsing and searching use the Unity Catalog API. Changing retention or append-only runs `ALTER TABLE`, the time for dropped tables `ALTER CATALOG` or `ALTER SCHEMA`, and the history runs `DESCRIBE DETAIL` and `DESCRIBE HISTORY`, so those need a SQL warehouse. BrickBat asks for one the first time and remembers it per workspace; **W** in Tables picks another. A stopped warehouse starts for the statement, and BrickBat waits up to five minutes.
 
-You need CAN USE on the warehouse. Changing retention needs you to own the table or have MANAGE on it, and reading its history needs SELECT.
+You need CAN USE on the warehouse. Changing a table's retention or append-only needs you to own the table or have MANAGE on it, and reading its history needs SELECT.
 
 ## Settings
 
