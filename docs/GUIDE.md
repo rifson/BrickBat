@@ -99,9 +99,10 @@ A dropped managed table can be brought back with `UNDROP TABLE` for 7 days, unle
 
 - A schema's own setting wins over its catalog's. Setting a catalog leaves its schemas with a setting of their own as they are.
 - The new time counts for tables dropped from now on. Tables dropped before keep the time they had, so a longer time can't save a table that is about to go.
+- The same time counts for volumes dropped in the catalog or schema, which come back with `UNDROP VOLUME`.
 - BrickBat can't read the current setting, so it isn't shown.
 
-BrickBat runs `ALTER CATALOG ... SET RETAIN DROPPED TO n DAYS` or `ALTER SCHEMA ...` on the SQL warehouse. It needs you to own the catalog, or have MANAGE on it; for a schema, ownership or MANAGE on the schema or its catalog works too. This is in public preview in Databricks: where it isn't available yet, the warehouse answers with an error and nothing changes.
+BrickBat runs `ALTER CATALOG ... SET RETAIN DROPPED TO n DAYS` or `ALTER SCHEMA ...` on the SQL warehouse, with `0 HOURS` to turn it off. It needs you to own the catalog, or have MANAGE on it; for a schema, ownership or MANAGE on the schema or its catalog works too. This is in public preview in Databricks: where it isn't available yet, the warehouse answers with an error and nothing changes.
 
 ### History and files
 

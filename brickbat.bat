@@ -2112,7 +2112,7 @@ set "UD_BACK=table"
 goto :ud_set
 
 rem ---- dropped tables: how long UNDROP TABLE can bring back a table dropped in a catalog
-rem      or a schema - one ALTER CATALOG or ALTER SCHEMA ... SET RETAIN DROPPED
+rem      or a schema, and the volumes too - one ALTER CATALOG or ALTER SCHEMA ... SET RETAIN DROPPED
 :ud
 call :screen "Dropped tables"
 echo(
@@ -2145,10 +2145,10 @@ if not defined _ok (
 )
 for %%c in (a b c d e f g h i j k l m n o p q r s t u v w x y z) do set "_in=!_in:%%c=%%c!"
 set "UD_NAME=!_in!"
-set "UD_BACK=menu"
+set "UD_BACK=name"
 
 :ud_set
-rem UD_NAME = catalog or catalog.schema, UD_BACK = where to go after
+rem UD_NAME = catalog or catalog.schema, UD_BACK = where to go after: list, table or name
 set "_n1="
 set "_n2="
 for /f "tokens=1,2 delims=." %%a in ("!UD_NAME!") do (
@@ -2171,7 +2171,7 @@ echo   with UNDROP TABLE? 7 to 30, or 0 to turn UNDROP off.
 echo   !cDim!Databricks keeps them 7 days unless someone changed it - BrickBat can't read the setting.!c0!
 if "!UD_KIND!"=="schema" echo   !cDim!A setting here wins over the one of the catalog !_n1!.!c0!
 if "!UD_KIND!"=="catalog" echo   !cDim!Schemas in !_n1! with a setting of their own keep theirs.!c0!
-echo   !cDim!It counts for tables dropped from now on - tables dropped before keep the time they had.!c0!
+echo   !cDim!It counts for tables and volumes dropped from now on - those dropped before keep the time they had.!c0!
 echo(
 :ud_ask
 set "_in="
@@ -2197,11 +2197,13 @@ if defined _bad (
 set "UD_DAYS=!_in!"
 call :wh_ensure
 if errorlevel 1 goto :ud_back
+rem Turning it off is written 0 HOURS in the Databricks docs
 set "SQL_STMT=!UD_SQL! SET RETAIN DROPPED TO !UD_DAYS! DAYS"
+if "!UD_DAYS!"=="0" set "SQL_STMT=!UD_SQL! SET RETAIN DROPPED TO 0 HOURS"
 call :screen "Dropped tables in !UD_NAME!"
 echo(
 if "!UD_DAYS!"=="0" (
-  echo   !cWarn!Tables dropped in !UD_NAME! from now on can't be brought back with UNDROP TABLE -!c0!
+  echo   !cWarn!Tables and volumes dropped in !UD_NAME! from now on can't be brought back with UNDROP -!c0!
   echo   !cWarn!their files are deleted within 48 hours.!c0!
 ) else (
   echo   Tables dropped in !UD_NAME! from now on can be brought back with UNDROP TABLE for !UD_DAYS! days.
@@ -2235,6 +2237,7 @@ call :pause_any
 :ud_back
 if "!UD_BACK!"=="list" goto :tl_show
 if "!UD_BACK!"=="table" goto :tp_show
+if "!UD_BACK!"=="name" goto :ud
 goto :tables_menu
 
 rem ---- the history of a table: its files now, and every action on it -------------
