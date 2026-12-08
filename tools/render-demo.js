@@ -81,7 +81,7 @@ const pick = (key, nums, { keyCursor = true, numCursor = false } = {}) => [
 ];
 const plan = screens['scope-set'];
 
-// T: confirm, then the CLI asks for each value - hidden - under the scope it is for
+// T: confirm, then each value is asked for - hidden - under the scope it is for
 const TARGETS = [['dev', 'analytics.dev.secrets'], ['qa', 'analytics.qa.secrets'], ['azure-sandbox', 'analytics.sandbox.secrets']];
 const run = (step, { confirm = true, typed = -1, typedLen = 0, summary = false, cursor = true } = {}) => {
   const out = [...lastLine(plan, choose('T')), line(),
@@ -89,13 +89,13 @@ const run = (step, { confirm = true, typed = -1, typedLen = 0, summary = false, 
   out.push(confirm ? line('   Are you sure? [Y/N] Y') : line('   Are you sure? [Y/N] ', CURSOR));
   if (!confirm) return out;
   out.push(line(),
-    line('  ', d('The CLI asks for the value now. Paste with right-click or Ctrl+V, then press Enter.')),
+    line('  ', d('You are asked for the value now, hidden. Paste with right-click or Ctrl+V, then press Enter.')),
     line('  ', d('One line only. For a value with line breaks, use F instead.')),
     line('  ', d('It asks once for each scope, named just above its prompt.')));
   TARGETS.slice(0, step).forEach(([env, scope], i) => {
     out.push(line(), line('  ', h(env), '  ', scope, '  ', d(`${i + 1} of 3`)));
-    // promptui's hidden prompt; once Enter is pressed it erases its own line
-    if (i === typed) out.push(line({ c: 'pq', t: '?' }, ' ', h('Please enter your secret value:'), ' ' + '*'.repeat(typedLen), ...(cursor ? [CURSOR] : [])));
+    // the hidden prompt; once Enter is pressed it is erased
+    if (i === typed) out.push(line('   Value: ' + '*'.repeat(typedLen), ...(cursor ? [CURSOR] : [])));
     else out.push(line('  ', ok('Saved.')));
   });
   if (summary) out.push(line(), line('  ', ok('Saved api_key in all 3 scopes.')),
