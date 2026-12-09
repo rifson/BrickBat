@@ -2,27 +2,19 @@
 // filtered to one scope in each -> U to add or update api_key in all of them at once. Built from
 // the same fictional screens as render-screenshots.js, so update those when the script's menus
 // change. Needs ffmpeg, and gifsicle if it is there to shrink the GIF (losslessly, about ten times).
+// render-features.js makes the shorter GIFs, one per feature.
 //
 //   cd tools && npm install && npx playwright install chromium
 //   node render-demo.js ../docs/screenshots/demo.gif [demo.mp4]
 //
 // The GIF goes in the README. The optional MP4 (1920x1080) is for posting the demo elsewhere.
-const { chromium } = require('playwright');
-const { execFileSync } = require('child_process');
-const fs = require('fs');
-const os = require('os');
 const path = require('path');
-const { k, d, h, ok, line, CURSOR, screen, screens, html, width, SEARCH, searchRow } = require('./render-screenshots.js');
+const { k, d, h, ok, line, CURSOR, screen, screens, SEARCH, searchRow } = require('./render-screenshots.js');
+const { RHYTHM, lastLine, choose, typing, story, render } = require('./gif.js');
 
 const [GIF, MP4] = process.argv.slice(2).map((p) => path.resolve(p));
-const COLS = 100;
-const ROWS = 30;   // the window's height in lines; longer output scrolls, as in a real console
 
 // ---- screens, as the script prints them --------------------------------------
-const lastLine = (lines, last) => [...lines.slice(0, -1), last];
-const choose = (key) => line(`   Choose: ${key}`);   // choice echoes the key that was pressed
-const typing = (prompt, text, cursor = true) => line(prompt + text, ...(cursor ? [CURSOR] : []));
-
 const front = screens['front-page'];
 const menu = screens['secrets-menu'];
 
@@ -115,21 +107,8 @@ const CAP = {
   done: 'Saved in every environment. Secret values are never shown.',
   end: 'One file, no install: download brickbat.bat and double-click it',
 };
-const RHYTHM = [55, 70, 50, 85, 60, 45, 75, 65, 50, 90];   // ms per typed key, for a human feel
 
-const shots = [];
-const show = (lines, ms, caption, key) => shots.push({ lines, ms, caption, key });
-// a long pause with the cursor blinking, like a real console
-const hold = (lines, ms, caption) => {
-  if (!lines.flat().includes(CURSOR)) return show(lines, ms, caption);
-  const off = lines.map((l) => l.map((s) => (s === CURSOR ? { c: 'cursor off', t: '' } : s)));
-  const n = Math.max(1, Math.round(ms / 530));   // equal blinks, no slivers at the end
-  for (let i = 0; i < n; i++) show(i % 2 ? off : lines, Math.round(ms / n), caption);
-};
-// one frame per key typed
-const type = (text, frame, caption, speed = 1) =>
-  [...text].forEach((_, i) => show(frame(text.slice(0, i + 1)), Math.round(RHYTHM[i % RHYTHM.length] * speed), caption));
-
+const { shots, show, hold, type } = story();
 hold(front, 2200, CAP.front);
 show(lastLine(front, choose('S')), 400, CAP.front, 'S');
 hold(menu, 1400, CAP.search);
@@ -162,51 +141,4 @@ TARGETS.forEach((_, i) => {
 hold(run(3, { summary: true }), 2600, CAP.done);
 hold(run(3, { summary: true }), 3200, CAP.end);
 
-// ---- render --------------------------------------------------------------------
-(async () => {
-  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'brickbat-demo-'));
-  const browser = await chromium.launch();
-  const page = await browser.newPage({ deviceScaleFactor: 2, viewport: { width: 1200, height: 1000 } });
-  const list = [];
-  const seen = new Map();
-  for (const [i, s] of shots.entries()) {
-    if (width(s.lines) > COLS - 2) throw new Error(`frame ${i} is wider than ${COLS - 2} columns`);
-    const lines = s.lines.slice(-ROWS);   // what fits in the window: the newest lines
-    const doc = html(lines, COLS, { flat: true, rows: ROWS, caption: s.caption, key: s.key });
-    let file = seen.get(doc);
-    if (!file) {
-      file = path.join(tmp, `f${String(i).padStart(3, '0')}.png`);
-      await page.setContent(doc);
-      await page.evaluate(() => document.fonts.ready);
-      await (await page.$('.win')).screenshot({ path: file, omitBackground: true });
-      seen.set(doc, file);
-    }
-    list.push(`file '${file}'`, `duration ${s.ms / 1000}`);
-  }
-  await browser.close();
-  // ffmpeg's concat demuxer needs the last file once more for its duration to count
-  list.push(list[list.length - 2]);
-  const txt = path.join(tmp, 'frames.txt');
-  fs.writeFileSync(txt, list.join('\n') + '\n');
-  const input = ['-y', '-loglevel', 'error', '-f', 'concat', '-safe', '0', '-i', txt];
-  if (GIF) {
-    // rendered at 2x and scaled down smoothly, so line-drawing characters join up
-    execFileSync('ffmpeg', [...input, '-filter_complex',
-      'format=rgba,scale=1120:-1:flags=lanczos,split[a][b];[a]palettegen=reserve_transparent=1:stats_mode=full[p];[b][p]paletteuse=dither=none:alpha_threshold=128',
-      '-fps_mode', 'vfr', '-loop', '0', GIF]);
-    try {
-      execFileSync('gifsicle', ['-O3', '--batch', GIF]);
-    } catch {
-      console.log('gifsicle not found - the GIF is not optimised');
-    }
-    console.log('wrote', GIF, `${(fs.statSync(GIF).size / 1024).toFixed(0)} KB`);
-  }
-  if (MP4) {
-    execFileSync('ffmpeg', [...input, '-filter_complex',
-      'color=c=0x1b1d22:s=1920x1080:r=30[bg];[0:v]format=rgba,scale=-1:960:flags=lanczos[w];[bg][w]overlay=(W-w)/2:(H-h)/2:shortest=1,format=yuv420p',
-      '-r', '30', '-c:v', 'libx264', '-crf', '18', '-preset', 'slow', '-movflags', '+faststart', MP4]);
-    console.log('wrote', MP4, `${(fs.statSync(MP4).size / 1024).toFixed(0)} KB`);
-  }
-  fs.rmSync(tmp, { recursive: true, force: true });
-  console.log(`${shots.length} frames, ${(shots.reduce((n, s) => n + s.ms, 0) / 1000).toFixed(1)} s`);
-})();
+render(shots, { gif: GIF, mp4: MP4 });
