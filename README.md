@@ -42,7 +42,7 @@ A menu for the Databricks CLI in the Windows terminal.
 
 ![One scope in every environment: analytics.dev.secrets looked up in every workspace and shown side by side, then a group given READ in dev and qa at once](docs/screenshots/compare.gif)
 
-**Do it yourself:** [the CLI commands for several environments at once](docs/COMMANDS.md#one-scope-in-every-environment)
+**Do it yourself:** run [the CLI commands for secrets](docs/COMMANDS.md#secrets) one time for each profile
 
 ### Tables and their retention
 
@@ -51,7 +51,7 @@ A menu for the Databricks CLI in the Windows terminal.
 
 ![Tables: browsing to a schema, its tables listed with their retention, then the retention of every Delta table in it changed at once](docs/screenshots/tables.gif)
 
-**Do it yourself:** [the CLI commands and SQL for tables and retention](docs/COMMANDS.md#tables-and-their-retention)
+**Do it yourself:** [the SQL for tables and retention](docs/COMMANDS.md#tables-and-their-retention)
 
 ### One table
 
@@ -61,7 +61,7 @@ A menu for the Databricks CLI in the Windows terminal.
 
 ![One table: its basics, then made append-only, then its history, filtered to the changes to its properties](docs/screenshots/table.gif)
 
-**Do it yourself:** [the CLI commands and SQL for one table](docs/COMMANDS.md#one-table)
+**Do it yourself:** [the SQL for one table](docs/COMMANDS.md#one-table)
 
 ### Dropped tables
 
