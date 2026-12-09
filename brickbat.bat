@@ -8,8 +8,9 @@ rem  * Log in, log out, switch or add a profile
 rem  * Secret scopes: list, search, favourites, compare across environments,
 rem    edit secrets and manage access
 rem  * Tables: browse catalogs and schemas, search tables, see the basics of a
-rem    table, and change its retention - one table or several at once, make it
-rem    append-only, and set how long dropped tables can be brought back
+rem    table and its history, change its retention - one table or several at
+rem    once - or make it append-only, and set how long dropped tables can be
+rem    brought back with UNDROP
 rem
 rem  Needs Windows 10 or 11. Double-click it or run it from a terminal - it
 rem  works from any folder, and offers to install the Databricks CLI if missing.
@@ -27,7 +28,9 @@ rem  SYNC_CLI_DEFAULT=0 : BrickBat remembers its own profile, CLI default untouc
 set "SYNC_CLI_DEFAULT=1"
 rem  LOOKUP_LIMIT : looking inside scopes - for a key or for someone's access -
 rem                 costs one call per scope, so it is only offered once a list
-rem                 shows this many scopes or fewer. Capped at 50.
+rem                 shows this many scopes or fewer. Looking for dropped tables in
+rem                 a catalog takes one SQL statement per schema, so it looks in
+rem                 this many schemas at most. Capped at 50.
 set "LOOKUP_LIMIT=20"
 if !LOOKUP_LIMIT! gtr 50 set "LOOKUP_LIMIT=50"
 if !LOOKUP_LIMIT! lss 1 set "LOOKUP_LIMIT=1"
@@ -40,6 +43,11 @@ rem                  DESCRIBE HISTORY reads them in one SQL statement. Capped at
 set "HISTORY_LIMIT=30"
 if !HISTORY_LIMIT! gtr 200 set "HISTORY_LIMIT=200"
 if !HISTORY_LIMIT! lss 1 set "HISTORY_LIMIT=1"
+rem  DROPPED_LIMIT : how many dropped tables are read per schema when looking for them.
+rem                  SHOW TABLES DROPPED reads them in one SQL statement. Capped at 500.
+set "DROPPED_LIMIT=100"
+if !DROPPED_LIMIT! gtr 500 set "DROPPED_LIMIT=500"
+if !DROPPED_LIMIT! lss 1 set "DROPPED_LIMIT=1"
 
 rem ---- the workspace comes from the profile only -------------------------------
 rem  BrickBat picks the workspace with -p. The CLI lets DATABRICKS_HOST, DATABRICKS_TOKEN
@@ -518,7 +526,7 @@ echo(
 if "!V_N!"=="0" goto :list_menu_empty
 if !V_N! leq !LOOKUP_LIMIT! goto :list_menu_small
 echo   !cKey![O]!c0! Open a scope     !cKey![F]!c0! Filter by name     !cKey![B]!c0! Back
-echo   !cDim!Filter down to !LOOKUP_LIMIT! scopes or fewer to look inside them for a key or someone's access.!c0!
+echo   !cDim!Filter down to !LOOKUP_LIMIT! scopes or fewer to look inside them or change several at once.!c0!
 echo(
 call :menu OFB
 if "!MENU_KEY!"=="O" goto :list_open
@@ -1439,31 +1447,32 @@ if "!DBX_KIND!"=="account" (
 call :screen "Tables"
 call :wh_load
 echo(
-echo   !cDim!Tables are named catalog.schema.table. Retention is set per Delta table, in two table!c0!
-echo   !cDim!properties: how far back its history goes, and how long VACUUM keeps files it no longer uses.!c0!
+echo   !cDim!Tables are named catalog.schema.table. Open one to see its basics and its history, change!c0!
+echo   !cDim!its retention or make it append-only. Retention is set per Delta table: how far back its!c0!
+echo   !cDim!history goes, and how long VACUUM keeps files it no longer uses.!c0!
 echo(
 echo   !cKey![1]!c0! Browse catalogs and schemas in !cHead!!DBX_PROFILE!!c0!
 echo   !cKey![2]!c0! Search tables by name
 echo   !cKey![3]!c0! Open by name - a catalog, a schema or a table
-echo   !cKey![4]!c0! Keep dropped tables - how long UNDROP can bring them back, per catalog or schema
-echo   !cKey![W]!c0! Pick the SQL warehouse that runs retention changes
+echo   !cKey![4]!c0! Dropped tables - find one and bring it back, or set how long they are kept
+echo   !cKey![W]!c0! Pick the SQL warehouse for changes and the history
 echo   !cKey![B]!c0! Back
 echo(
 echo   !cDim!SQL WAREHOUSE!c0!
 if defined WH_ID (
   echo   !WH_NAME!  !cDim!!WH_ID!!c0!
 ) else (
-  echo   !cDim!  None picked yet - BrickBat asks for one the first time you change retention.!c0!
+  echo   !cDim!  None picked yet - BrickBat asks for one the first time it needs one.!c0!
 )
 echo(
-echo   !cDim!Browsing and searching need no warehouse. A retention change runs ALTER TABLE on it,!c0!
+echo   !cDim!Browsing and searching need no warehouse. Changes and the history run as SQL on it,!c0!
 echo   !cDim!and a stopped warehouse starts for that.!c0!
 echo(
 call :menu 1234WB
 if "!MENU_KEY!"=="1" goto :tb_catalogs
-if "!MENU_KEY!"=="4" goto :ud
 if "!MENU_KEY!"=="2" goto :tb_search
 if "!MENU_KEY!"=="3" goto :tb_open_name
+if "!MENU_KEY!"=="4" goto :ud
 if "!MENU_KEY!"=="W" goto :tb_warehouse
 goto :main
 
@@ -1579,12 +1588,15 @@ set /p "Q_CAT=!c0!   Only in catalog (blank = every catalog): "
 if defined Q_CAT set "Q_CAT=!Q_CAT:"=!"
 if defined Q_CAT set "Q_CAT=!Q_CAT: =!"
 if defined Q_CAT (
+  set "_ok="
   call :bad_chars Q_CAT ""
-  if not errorlevel 1 (
-    echo   !cErr!Catalog names here may use letters, digits, - and _ only.!c0!
+  if errorlevel 1 if "!Q_CAT:.=!"=="!Q_CAT!" set "_ok=1"
+  if not defined _ok (
+    echo   !cErr!Type one catalog name - letters, digits, - and _, without dots.!c0!
     call :pause_any
     goto :tb_search
   )
+  for %%c in (a b c d e f g h i j k l m n o p q r s t u v w x y z) do set "Q_CAT=!Q_CAT:%%c=%%c!"
 )
 echo(
 echo   !cDim!Searching...!c0!
@@ -1670,7 +1682,7 @@ for /f "tokens=1-3 delims=." %%a in ("!_in!") do (
 if defined _n3 (
   set "TP_NAME=!_in!"
   set "TP_IDX="
-  set "TP_BACK=menu"
+  set "TP_BACK=name"
   goto :tp
 )
 set "TB_CAT=!_n1!"
@@ -1717,20 +1729,21 @@ if "!V_N!"=="0" goto :tl_menu_empty
 echo   !cKey![O]!c0! Open a table     !cKey![F]!c0! Filter by name     !cKey![B]!c0! Back
 echo   !cKey![R]!c0! Change the retention of some or all of them
 set "_mk=OFBR"
-if "!TL_BACK!"=="schemas" (
-  echo   !cKey![U]!c0! Keep dropped tables in !TB_CAT!.!TB_SCH! - for UNDROP
-  set "_mk=!_mk!U"
-)
 if defined _unk if !V_N! leq !LOOKUP_LIMIT! (
   echo   !cKey![V]!c0! Read the retention of these !V_N! tables - one call each
   set "_mk=!_mk!V"
+)
+if "!TL_BACK!"=="schemas" (
+  echo   !cKey![U]!c0! Dropped tables in !TB_CAT!.!TB_SCH! - bring one back, or set how long they are kept
+  set "_mk=!_mk!U"
 )
 echo(
 call :menu !_mk!
 if "!MENU_KEY!"=="U" (
   set "UD_NAME=!TB_CAT!.!TB_SCH!"
   set "UD_BACK=list"
-  goto :ud_set
+  set "DT_FILTER="
+  goto :dt
 )
 if "!MENU_KEY!"=="O" goto :tl_open
 if "!MENU_KEY!"=="F" goto :tl_filter
@@ -1938,22 +1951,46 @@ call :ret_warn ""
 echo   !cDim!Table properties delta.logRetentionDuration and delta.deletedFileRetentionDuration.!c0!
 echo(
 echo   !cHead!WRITES!c0!
+rem Laid out like the retention above: the value, default when the property isn't set, what it means
+set "_o=off"
+set "_oc="
+set "_ad=rows can be added, changed and deleted"
 if /i "!TI_APP!"=="true" (
-  echo   !cDim!Append-only    !c0!!cWarn!on!c0!         !cDim!rows can only be added - UPDATE, DELETE and MERGE that change rows fail!c0!
-) else (
-  echo   !cDim!Append-only    !c0!off        !cDim!rows can be added, changed and deleted!c0!
+  set "_o=on"
+  set "_oc=!cWarn!"
+  set "_ad=rows can only be added - UPDATE, DELETE and MERGE that change rows fail"
 )
+set "_tag="
+if not defined TI_APP set "_tag=default"
+call :pad _o 10
+call :pad _tag 9
+echo   !cDim!Append-only    !c0!!_oc!!_o!!c0!!cDim!!_tag!!_ad!!c0!
 echo   !cDim!Table property delta.appendOnly.!c0!
 :tp_menu
-set "_al=Turn append-only on "
-if /i "!TI_APP!"=="true" set "_al=Turn append-only off"
+rem Only the actions that apply: retention and append-only on Delta tables, the history also
+rem on pipeline tables. Opened from the dropped tables, B goes back to them, so there is no U
 echo(
-echo   !cKey![R]!c0! Change retention           !cKey![H]!c0! History and files - every action on the table
-echo   !cKey![A]!c0! !_al!       !cKey![U]!c0! Keep dropped tables in this schema - for UNDROP
+set "_mk=CWULB"
+if "!TP_BACK!"=="dropped" set "_mk=CWLB"
+call :can_retain "!TI_TYPE!" "!TI_FMT!"
+if errorlevel 1 goto :tp_menu_hist
+set "_al=Turn append-only on"
+if /i "!TI_APP!"=="true" set "_al=Turn append-only off"
+echo   !cKey![R]!c0! Change retention           !cKey![A]!c0! !_al!
+set "_mk=!_mk!RA"
+:tp_menu_hist
+call :can_history "!TI_TYPE!" "!TI_FMT!"
+if errorlevel 1 goto :tp_menu_rest
+echo   !cKey![H]!c0! History and files - every action on the table
+set "_mk=!_mk!H"
+:tp_menu_rest
+set "_sch="
+for /f "tokens=1,2 delims=." %%a in ("!TI_NAME!") do set "_sch=%%a.%%b"
 echo   !cKey![C]!c0! Show the columns           !cKey![W]!c0! Open in Catalog Explorer
+if not "!TP_BACK!"=="dropped" echo   !cKey![U]!c0! Dropped tables in !_sch! - bring one back, or set how long they are kept
 echo   !cKey![L]!c0! Reload                     !cKey![B]!c0! Back
 echo(
-call :menu RHACUWLB
+call :menu !_mk!
 if "!MENU_KEY!"=="R" goto :tp_ret
 if "!MENU_KEY!"=="A" goto :tp_app
 if "!MENU_KEY!"=="U" goto :tp_undrop
@@ -1965,6 +2002,8 @@ goto :tp_back
 
 :tp_back
 if "!TP_BACK!"=="list" goto :tl_show
+if "!TP_BACK!"=="name" goto :tb_open_name
+if "!TP_BACK!"=="dropped" goto :dt_show
 goto :tables_menu
 
 :tp_columns
@@ -2080,20 +2119,27 @@ goto :tp
 :tp_undrop
 for /f "tokens=1,2 delims=." %%a in ("!TI_NAME!") do set "UD_NAME=%%a.%%b"
 set "UD_BACK=table"
-goto :ud_set
+set "UD_TP=!TI_NAME!"
+set "UD_TP_BACK=!TP_BACK!"
+set "UD_TP_IDX=!TP_IDX!"
+set "DT_FILTER="
+goto :dt
 
-rem ---- keep dropped tables: how long UNDROP TABLE can bring back a table dropped in a
-rem      catalog or a schema - one ALTER CATALOG or ALTER SCHEMA
+rem ---- dropped tables: the ones UNDROP can still bring back in a catalog or a schema - one
+rem      SHOW TABLES DROPPED per schema - and how long they are kept - one ALTER CATALOG or
+rem      ALTER SCHEMA ... SET RETAIN DROPPED
 :ud
-call :screen "Keep dropped tables"
+call :screen "Dropped tables"
 echo(
-echo   A dropped managed table can be brought back with UNDROP TABLE for a while - 7 days by
-echo   default. Set how long per catalog, or per schema to override its catalog.
-echo   !cDim!For example  main          the catalog main!c0!
-echo   !cDim!             main.sales    the schema main.sales!c0!
+echo   Type where the table was. BrickBat lists the tables dropped there that UNDROP can still
+echo   bring back, and brings back the one you pick.
+echo(
+echo   !cDim!For example  main                every schema in the catalog main!c0!
+echo   !cDim!             main.sales          the schema main.sales!c0!
+echo   !cDim!             main.sales.orders   the tables in main.sales with orders in their name!c0!
 echo(
 set "_in="
-set /p "_in=!c0!   Catalog or catalog.schema (blank = back): "
+set /p "_in=!c0!   Catalog, catalog.schema or catalog.schema.table (blank = back): "
 if not defined _in goto :tables_menu
 set "_in=!_in:"=!"
 if not defined _in goto :tables_menu
@@ -2104,40 +2150,401 @@ if not defined _in goto :tables_menu
 set "_ok="
 call :bad_chars _in ""
 if errorlevel 1 if "!_in:..=!"=="!_in!" if not "!_in:~0,1!"=="." set "_ok=1"
-set "_n3="
-if defined _ok for /f "tokens=1-3 delims=." %%a in ("!_in!") do set "_n3=%%c"
-if defined _n3 set "_ok="
+set "_n4="
+if defined _ok for /f "tokens=1-4 delims=." %%a in ("!_in!") do set "_n4=%%d"
+if defined _n4 set "_ok="
 if not defined _ok (
-  echo   !cErr!Type a catalog, or a catalog and a schema with a dot between - letters, digits, - and _.!c0!
+  echo   !cErr!Type one to three names with dots between them, like main.sales - letters, digits, - and _.!c0!
   call :pause_any
   goto :ud
 )
+rem Unity Catalog keeps names in lower case
 for %%c in (a b c d e f g h i j k l m n o p q r s t u v w x y z) do set "_in=!_in:%%c=%%c!"
-set "UD_NAME=!_in!"
-set "UD_BACK=menu"
-
-:ud_set
-rem UD_NAME = catalog or catalog.schema, UD_BACK = where to go after
-set "_n1="
-set "_n2="
-for /f "tokens=1,2 delims=." %%a in ("!UD_NAME!") do (
-  set "_n1=%%a"
-  set "_n2=%%b"
+set "DT_FILTER="
+for /f "tokens=1-3 delims=." %%a in ("!_in!") do (
+  set "UD_NAME=%%a"
+  if not "%%b"=="" set "UD_NAME=%%a.%%b"
+  set "DT_FILTER=%%c"
 )
-if defined _n2 (
+set "UD_BACK=name"
+
+:dt
+rem UD_NAME = catalog or catalog.schema, UD_BACK = where B goes: list, table or name, and
+rem DT_FILTER = part of a table name, to show only those
+set "UD_CAT="
+set "UD_SCH="
+for /f "tokens=1,2 delims=." %%a in ("!UD_NAME!") do (
+  set "UD_CAT=%%a"
+  set "UD_SCH=%%b"
+)
+set "DS_FILTER="
+set "DT_CHANGED="
+call :wh_ensure
+if errorlevel 1 goto :dt_back
+if defined UD_SCH (
+  set "DS_N=1"
+  set "DS_1=!UD_SCH!"
+  goto :dt_read
+)
+call :screen "Dropped tables in !UD_NAME!"
+echo(
+echo   !cDim!Loading the schemas of !UD_CAT!...!c0!
+call :load_schemas "!UD_CAT!"
+if errorlevel 1 (
+  echo(
+  call :show_err tables
+  call :pause_any
+  goto :dt_back
+)
+call :dt_schemas
+set "DS_ALL=!DS_N!"
+if !DS_N! leq !LOOKUP_LIMIT! goto :dt_read
+:dt_narrow
+call :screen "Dropped tables in !UD_NAME!"
+echo(
+echo   !UD_CAT! has !DS_ALL! schemas. BrickBat looks in up to !LOOKUP_LIMIT! at a time - one SQL statement
+echo   each - so type part of the schema name.
+echo   !cDim!LOOKUP_LIMIT at the top of brickbat.bat sets how many.!c0!
+echo(
+set "_in="
+set /p "_in=!c0!   Schema name contains (blank = back): "
+if defined _in set "_in=!_in:"=!"
+call :trim_var _in
+if not defined _in goto :dt_back
+call :bad_chars _in ""
+if not errorlevel 1 (
+  echo   !cErr!Type letters, digits, - and _ only.!c0!
+  call :pause_any
+  goto :dt_narrow
+)
+set "DS_FILTER=!_in!"
+call :dt_schemas
+if "!DS_N!"=="0" (
+  echo   !cErr!No schema names in !UD_CAT! contain !DS_FILTER!.!c0!
+  call :pause_any
+  goto :dt_narrow
+)
+if !DS_N! gtr !LOOKUP_LIMIT! (
+  echo   !cErr!!DS_N! schema names contain !DS_FILTER! - type more of the name.!c0!
+  call :pause_any
+  goto :dt_narrow
+)
+
+:dt_read
+rem One SHOW TABLES DROPPED per schema in DS -> DT_N entries, and DT_O_k = the entry shown as
+rem number k: the last one dropped first
+call :screen "Dropped tables in !UD_NAME!"
+echo(
+set "DT_N=0"
+set "DT_BAD=0"
+set "DT_ERR="
+set "DT_MORE=0"
+set "_done=0"
+if "!DS_N!"=="0" goto :dt_show
+if "!DS_N!"=="1" (
+  echo   !cDim!Reading the dropped tables in !UD_CAT!.!DS_1! on SQL warehouse !WH_NAME!...!c0!
+) else (
+  echo   !cDim!Looking in !DS_N! schemas of !UD_CAT! on SQL warehouse !WH_NAME! - one SQL statement each...!c0!
+)
+for /l %%s in (1,1,!DS_N!) do call :dt_read_schema %%s
+call :dt_order
+
+:dt_show
+call :screen "Dropped tables in !UD_NAME!"
+echo(
+set "_shown=0"
+if "!DT_N!"=="0" goto :dt_show_foot
+if defined UD_SCH (
+  echo   !cDim!     Table                                        Type       Dropped, UTC      Owner!c0!
+) else (
+  echo   !cDim!     Schema.table                                 Type       Dropped, UTC      Owner!c0!
+)
+for /l %%k in (1,1,!DT_N!) do call :dt_row %%k
+:dt_show_foot
+echo(
+if defined DS_FILTER echo   !cDim!In the !DS_N! schemas of !UD_CAT! whose name contains !DS_FILTER!.!c0!
+if "!DT_N!"=="0" (
+  if "!DS_N!"=="0" (
+    echo   No schemas in !UD_CAT! that you can see.
+  ) else if "!DT_BAD!"=="0" (
+    echo   No dropped tables in !UD_NAME! that you can bring back.
+  )
+) else if defined DT_FILTER (
+  echo   !cDim!Filter: !DT_FILTER!  -  !_shown! of !DT_N! dropped tables shown, the last one dropped first!c0!
+) else (
+  echo   !cDim!!DT_N! dropped tables, the last one dropped first!c0!
+)
+if not "!DT_BAD!"=="0" (
+  if "!DT_BAD!"=="!DS_N!" (
+    echo   !cErr!!DT_ERR!!c0!
+    echo   !cDim!Check the name. Listing dropped tables needs USE CATALOG and USE SCHEMA, and CAN USE on!c0!
+    echo   !cDim!the warehouse.!c0!
+  ) else (
+    echo   !cWarn!!DT_BAD! of the !DS_N! schemas could not be read. The first answered:!c0!
+    echo   !cWarn!!DT_ERR!!c0!
+  )
+)
+if !DT_MORE! gtr 0 (
+  echo   !cDim!BrickBat reads up to !DROPPED_LIMIT! dropped tables per schema, so there may be more than these.!c0!
+  echo   !cDim!DROPPED_LIMIT at the top of brickbat.bat sets how many.!c0!
+)
+if not "!DT_BAD!"=="!DS_N!" (
+  echo   !cDim!Only the ones you may bring back are listed - all of them when you own the schema or its!c0!
+  echo   !cDim!catalog or have MANAGE on the schema, else your own. They can be brought back for 7 days after!c0!
+  echo   !cDim!they were dropped, unless the schema or catalog keeps them for another time - K sets that.!c0!
+)
+echo(
+set "_mk=KRB"
+if not "!DT_N!"=="0" (
+  echo   !cKey![U]!c0! Bring one back             !cKey![F]!c0! Filter by name
+  set "_mk=UFKRB"
+)
+echo   !cKey![K]!c0! Set how long tables dropped in !UD_NAME! are kept
+echo   !cKey![R]!c0! Read again                 !cKey![B]!c0! Back
+echo(
+call :menu !_mk!
+if "!MENU_KEY!"=="U" goto :dt_undrop
+if "!MENU_KEY!"=="F" goto :dt_filter
+if "!MENU_KEY!"=="K" goto :ud_set
+if "!MENU_KEY!"=="R" goto :dt_read
+goto :dt_back
+
+:dt_back
+rem Back where the dropped tables were opened from. A table list or a table page is read
+rem again when a table was brought back or renamed
+if "!UD_BACK!"=="name" goto :ud
+if "!UD_BACK!"=="list" (
+  if defined DT_CHANGED goto :tb_tables
+  goto :tl_show
+)
+if not "!UD_BACK!"=="table" goto :tables_menu
+set "TP_BACK=!UD_TP_BACK!"
+set "TP_IDX=!UD_TP_IDX!"
+if "!TI_NAME!"=="!UD_TP!" if not defined DT_CHANGED goto :tp_show
+set "TP_NAME=!UD_TP!"
+goto :tp
+
+:dt_filter
+echo(
+set "_in="
+set /p "_in=!c0!   Table name contains (blank = show them all): "
+if defined _in set "_in=!_in:"=!"
+call :trim_var _in
+if defined _in call :bad_chars _in ""
+if defined _in if not errorlevel 1 (
+  echo   !cErr!Type letters, digits, . - and _ only.!c0!
+  call :pause_any
+  goto :dt_show
+)
+set "DT_FILTER=!_in!"
+goto :dt_show
+
+rem ---- bring one back: UNDROP ... WITH ID, so the very table picked comes back even when more
+rem      tables of that name were dropped
+:dt_undrop
+call :pick_number !DT_N! "   Number of the table to bring back (blank = back): "
+if not defined PICK goto :dt_show
+set "DU_I=!DT_O_%PICK%!"
+set "DU_NAME=!DT_FULL_%DU_I%!"
+set "DU_ID=!DT_ID_%DU_I%!"
+set "DU_TYPE=!DT_TYPE_%DU_I%!"
+if defined DT_DONE_%DU_I% (
+  echo   !cDim!!DU_NAME! is back already.!c0!
+  call :pause_any
+  goto :dt_show
+)
+call :is_guid "!DU_ID!"
+if errorlevel 1 (
+  echo   !cErr!Databricks gave no table id for this one, so BrickBat can't bring it back.!c0!
+  call :pause_any
+  goto :dt_show
+)
+set "DU_SQL=UNDROP TABLE WITH ID '!DU_ID!'"
+if /i "!DU_TYPE!"=="MATERIALIZED_VIEW" set "DU_SQL=UNDROP MATERIALIZED VIEW WITH ID '!DU_ID!'"
+call :screen "Bring back !DU_NAME!"
+echo(
+echo   !cDim!Table        !c0!!cHead!!DU_NAME!!c0!
+call :dt_type "!DU_TYPE!"
+echo   !cDim!Type         !c0!!_ty!
+call :dt_when "!DT_AT_%DU_I%!"
+if defined _when echo   !cDim!Dropped      !c0!!_when! UTC
+call :dt_when "!DT_CA_%DU_I%!"
+set "_by="
+if defined DT_CB_%DU_I% set "_by=  !cDim!by !DT_CB_%DU_I%!!c0!"
+if defined _when echo   !cDim!Created      !c0!!_when! UTC!_by!
+if defined DT_OWN_%DU_I% echo   !cDim!Owner        !c0!!DT_OWN_%DU_I%!
+if defined DT_CMT_%DU_I% echo   !cDim!Comment      !c0!!DT_CMT_%DU_I%!
+echo   !cDim!Id           !c0!!DU_ID!
+echo(
+echo   It comes back under its old name, !DU_NAME!.
+echo   !cDim!Primary and foreign keys don't come back - add them again with ALTER TABLE ... ADD CONSTRAINT.!c0!
+if /i "!DU_TYPE!"=="EXTERNAL" echo   !cDim!An external table also needs CREATE EXTERNAL TABLE on its external location.!c0!
+set "_pl="
+if /i "!DU_TYPE!"=="MATERIALIZED_VIEW" set "_pl=1"
+if /i "!DU_TYPE!"=="STREAMING_TABLE" set "_pl=1"
+if defined _pl (
+  echo   !cDim!A materialized view or streaming table comes back only when a pipeline made it and that!c0!
+  echo   !cDim!pipeline still exists - not when it was created with Databricks SQL.!c0!
+)
+echo(
+echo   !cDim!This runs !DU_SQL! on SQL warehouse !WH_NAME!.!c0!
+echo   !cDim!It needs you to own the table or have MANAGE on it, with CREATE TABLE on the schema - or!c0!
+echo   !cDim!to own the schema or its catalog.!c0!
+echo   Bring back !cHead!!DU_NAME!!c0!?
+call :confirm
+if not defined CONFIRMED goto :dt_show
+echo(
+set "SQL_STMT=!DU_SQL!"
+call :sql_run
+if errorlevel 1 goto :dt_undrop_failed
+set "DT_DONE_!DU_I!=1"
+set "DT_CHANGED=1"
+echo(
+echo   !cOk!!DU_NAME! is back.!c0!
+goto :dt_undrop_done
+
+:dt_undrop_failed
+echo(
+echo   !cErr!!SQL_ERR!!c0!
+rem A table of that name is there now: TABLE_ALREADY_EXISTS.UNDROP_TABLE_ALREADY_EXISTS
+set "_ae="
+if defined SQL_ERR if not "!SQL_ERR:ALREADY_EXISTS=!"=="!SQL_ERR!" set "_ae=1"
+if defined SQL_ERR if not "!SQL_ERR:already exists=!"=="!SQL_ERR!" set "_ae=1"
+if not defined _ae (
+  echo   !cDim!Nothing was changed.!c0!
+  call :pause_any
+  goto :dt_show
+)
+echo(
+echo   A table named !DU_NAME! is there now, so the dropped one can't come back under that name.
+echo   Give the one that's there another name first.
+echo(
+echo   !cKey![N]!c0! Rename the !DU_NAME! that's there now, then bring the dropped one back
+echo   !cKey![B]!c0! Back
+echo(
+call :menu NB
+if "!MENU_KEY!"=="N" goto :dt_rename
+goto :dt_show
+
+:dt_rename
+for /f "tokens=1-3 delims=." %%a in ("!DU_NAME!") do (
+  set "DR_CAT=%%a"
+  set "DR_SCH=%%b"
+  set "DR_OLD=%%c"
+)
+echo(
+set "_in="
+set /p "_in=!c0!   New name for the one that's there now, in !DR_CAT!.!DR_SCH! (blank = back): "
+if not defined _in goto :dt_show
+set "_in=!_in:"=!"
+if not defined _in goto :dt_show
+set "_in=!_in: =!"
+if not defined _in goto :dt_show
+set "_ok="
+call :bad_chars _in ""
+if errorlevel 1 if "!_in:.=!"=="!_in!" set "_ok=1"
+if not defined _ok (
+  echo   !cErr!Type a table name only - letters, digits, - and _, without dots.!c0!
+  goto :dt_rename
+)
+for %%c in (a b c d e f g h i j k l m n o p q r s t u v w x y z) do set "_in=!_in:%%c=%%c!"
+if "!_in!"=="!DR_OLD!" (
+  echo   !cErr!That is its name now - type another one.!c0!
+  goto :dt_rename
+)
+set "DR_NEW=!_in!"
+set "DR_SQL=ALTER TABLE `!DR_CAT!`.`!DR_SCH!`.`!DR_OLD!` RENAME TO `!DR_CAT!`.`!DR_SCH!`.`!DR_NEW!`"
+call :screen "Rename, then bring back !DU_NAME!"
+echo(
+echo   The table that's there now becomes !cHead!!DR_CAT!.!DR_SCH!.!DR_NEW!!c0!.
+echo   The dropped one comes back as !cHead!!DU_NAME!!c0!, so jobs, queries and views that use that name
+echo   read the one that came back.
+echo(
+echo   !cDim!This runs two statements on SQL warehouse !WH_NAME!:!c0!
+echo   !cDim!  !DR_SQL!!c0!
+echo   !cDim!  !DU_SQL!!c0!
+echo   Rename !DU_NAME! to !cHead!!DR_NEW!!c0!, then bring the dropped one back?
+call :confirm
+if not defined CONFIRMED goto :dt_show
+echo(
+set "SQL_STMT=!DR_SQL!"
+call :sql_run
+if errorlevel 1 (
+  echo(
+  echo   !cErr!!SQL_ERR!!c0!
+  echo   !cDim!Nothing was changed.!c0!
+  call :pause_any
+  goto :dt_show
+)
+set "DT_CHANGED=1"
+set "SQL_STMT=!DU_SQL!"
+call :sql_run
+if errorlevel 1 (
+  echo(
+  echo   !cWarn!!DU_NAME! is now named !DR_CAT!.!DR_SCH!.!DR_NEW!, but the dropped one did not come back:!c0!
+  echo   !cErr!!SQL_ERR!!c0!
+  goto :dt_rename_undo
+)
+set "DT_DONE_!DU_I!=1"
+echo(
+echo   !cOk!!DU_NAME! is back, and the table that was there is now !DR_CAT!.!DR_SCH!.!DR_NEW!.!c0!
+:dt_undrop_done
+echo(
+echo   !cKey![O]!c0! Open !DU_NAME!     !cKey![B]!c0! Back to the dropped tables
+echo(
+call :menu OB
+if "!MENU_KEY!"=="B" goto :dt_show
+set "TP_NAME=!DU_NAME!"
+set "TP_IDX="
+set "TP_BACK=dropped"
+goto :tp
+
+:dt_rename_undo
+echo(
+echo   !cKey![N]!c0! Give !DR_CAT!.!DR_SCH!.!DR_NEW! its old name back
+echo   !cKey![B]!c0! Back - it keeps the name !DR_NEW!
+echo(
+call :menu NB
+if not "!MENU_KEY!"=="N" goto :dt_show
+set "SQL_STMT=ALTER TABLE `!DR_CAT!`.`!DR_SCH!`.`!DR_NEW!` RENAME TO `!DR_CAT!`.`!DR_SCH!`.`!DR_OLD!`"
+echo(
+echo   !cDim!This runs !SQL_STMT! on SQL warehouse !WH_NAME!.!c0!
+echo   Give it its old name, !cHead!!DU_NAME!!c0!, back?
+call :confirm
+if not defined CONFIRMED goto :dt_show
+echo(
+set "_rf="
+call :sql_run
+if errorlevel 1 set "_rf=1"
+echo(
+if defined _rf (
+  echo   !cErr!!SQL_ERR!!c0!
+  echo   !cDim!It is still named !DR_CAT!.!DR_SCH!.!DR_NEW!.!c0!
+) else (
+  echo   !cOk!It is named !DU_NAME! again.!c0!
+)
+call :pause_any
+goto :dt_show
+
+rem ---- how long tables dropped in UD_NAME from now on are kept, then back to the list
+:ud_set
+if defined UD_SCH (
   set "UD_KIND=schema"
-  set "UD_SQL=ALTER SCHEMA `!_n1!`.`!_n2!`"
+  set "UD_SQL=ALTER SCHEMA `!UD_CAT!`.`!UD_SCH!`"
+  set "UD_WHO=own the schema or its catalog, or have MANAGE on one of them"
 ) else (
   set "UD_KIND=catalog"
-  set "UD_SQL=ALTER CATALOG `!_n1!`"
+  set "UD_SQL=ALTER CATALOG `!UD_CAT!`"
+  set "UD_WHO=own the catalog, or have MANAGE on it"
 )
-call :screen "Keep dropped tables in !UD_NAME!"
+call :screen "How long dropped tables are kept in !UD_NAME!"
 echo(
-echo   How long can a managed table dropped in the !UD_KIND! !cHead!!UD_NAME!!c0! be brought back
-echo   with UNDROP TABLE?
-echo   !cDim!7 to 30 days, or 0 to turn UNDROP off. Databricks keeps them 7 days by default.!c0!
-if "!UD_KIND!"=="schema" echo   !cDim!A schema without a setting of its own follows its catalog.!c0!
-echo   !cDim!Needs a SQL warehouse that runs Databricks Runtime 17.3 or later - a preview feature.!c0!
+echo   For how many days can a managed table dropped in the !UD_KIND! !cHead!!UD_NAME!!c0! be brought back
+echo   with UNDROP TABLE? 7 to 30, or 0 to turn UNDROP off.
+echo   !cDim!Databricks keeps them 7 days unless someone changed it - BrickBat can't read the setting.!c0!
+if "!UD_KIND!"=="schema" echo   !cDim!A setting here wins over the one of the catalog !UD_CAT!.!c0!
+if "!UD_KIND!"=="catalog" echo   !cDim!Schemas in !UD_CAT! with a setting of their own keep theirs.!c0!
+echo   !cDim!It counts for tables and volumes dropped from now on - those dropped before keep the time they had.!c0!
 echo(
 :ud_ask
 set "_in="
@@ -2148,7 +2555,8 @@ if not defined _in goto :ud_back
 set "_in=!_in: =!"
 if not defined _in goto :ud_back
 set "_bad="
-for /f "delims=0123456789" %%x in ("!_in!") do set "_bad=1"
+call :only_digits _in
+if errorlevel 1 set "_bad=1"
 if not defined _bad if not "!_in:~2!"=="" set "_bad=1"
 if not defined _bad if "!_in:~0,1!"=="0" if not "!_in!"=="0" set "_in=!_in:~1!"
 if not defined _bad (
@@ -2162,22 +2570,30 @@ if defined _bad (
 set "UD_DAYS=!_in!"
 call :wh_ensure
 if errorlevel 1 goto :ud_back
-call :screen "Keep dropped tables in !UD_NAME!"
+rem Turning it off is written 0 HOURS in the Databricks docs
+set "SQL_STMT=!UD_SQL! SET RETAIN DROPPED TO !UD_DAYS! DAYS"
+if "!UD_DAYS!"=="0" set "SQL_STMT=!UD_SQL! SET RETAIN DROPPED TO 0 HOURS"
+call :screen "How long dropped tables are kept in !UD_NAME!"
 echo(
 if "!UD_DAYS!"=="0" (
-  echo   !cWarn!UNDROP is turned off for tables dropped in !UD_NAME! from now on. The files of a!c0!
-  echo   !cWarn!dropped managed table are deleted within 48 hours, and it can't be brought back.!c0!
+  echo   !cWarn!Tables and volumes dropped in !UD_NAME! from now on can't be brought back with UNDROP -!c0!
+  echo   !cWarn!their files are deleted within 48 hours.!c0!
 ) else (
-  echo   Tables dropped in !UD_NAME! can be brought back with UNDROP TABLE for !UD_DAYS! days.
+  echo   Tables dropped in !UD_NAME! from now on can be brought back with UNDROP TABLE for !UD_DAYS! days.
 )
+echo   !cDim!Tables dropped before keep the time they had.!c0!
 echo(
-echo   !cDim!This runs !UD_SQL! SET RETAIN DROPPED TO !UD_DAYS! DAYS on SQL warehouse!c0!
-echo   !cDim!!WH_NAME!. It needs you to own the !UD_KIND!, or have MANAGE on it.!c0!
-echo   Keep dropped tables in !cHead!!UD_NAME!!c0! for !cHead!!UD_DAYS! days!c0!?
+echo   !cDim!This runs !SQL_STMT! on SQL warehouse !WH_NAME!.!c0!
+echo   !cDim!It needs you to !UD_WHO!.!c0!
+echo   !cDim!It is in public preview - where it isn't available yet, the warehouse answers with an error.!c0!
+if "!UD_DAYS!"=="0" (
+  echo   Turn UNDROP off for !cHead!!UD_NAME!!c0!?
+) else (
+  echo   Keep dropped tables in !cHead!!UD_NAME!!c0! for !cHead!!UD_DAYS! days!c0!?
+)
 call :confirm
 if not defined CONFIRMED goto :ud_back
 echo(
-set "SQL_STMT=!UD_SQL! SET RETAIN DROPPED TO !UD_DAYS! DAYS"
 set "_rf="
 call :sql_run
 if errorlevel 1 set "_rf=1"
@@ -2185,14 +2601,14 @@ echo(
 if defined _rf (
   echo   !cErr!!SQL_ERR!!c0!
   echo   !cDim!Nothing was changed.!c0!
+) else if "!UD_DAYS!"=="0" (
+  echo   !cOk!UNDROP is off for tables dropped in !UD_NAME! from now on.!c0!
 ) else (
-  echo   !cOk!Tables dropped in !UD_NAME! are kept !UD_DAYS! days for UNDROP.!c0!
+  echo   !cOk!Tables dropped in !UD_NAME! from now on can be brought back for !UD_DAYS! days.!c0!
 )
 call :pause_any
 :ud_back
-if "!UD_BACK!"=="list" goto :tl_show
-if "!UD_BACK!"=="table" goto :tp_show
-goto :tables_menu
+goto :dt_show
 
 rem ---- the history of a table: its files now, and every action on it -------------
 rem  Two SQL statements on the warehouse: DESCRIBE DETAIL for the files and size,
@@ -3770,7 +4186,7 @@ if "!WL_N!"=="0" (
   call :pause_any
   exit /b 1
 )
-echo   Retention changes and the history run as SQL on the warehouse you pick.
+echo   Changes and the history run as SQL on the warehouse you pick.
 echo   !cDim!A stopped warehouse starts for them, and stops again after its auto-stop time.!c0!
 echo(
 for /l %%i in (1,1,!WL_N!) do call :wl_row %%i
@@ -3973,9 +4389,157 @@ set "R_!RR_N!_!_col!=!_t!"
 exit /b 0
 
 :sql_col
-rem %1 = column name -> _ci = its number in the last result, 0 when it has none
+rem %1 = column name -> _ci = its number in the last result, 0 when it has none. Case is
+rem ignored: SHOW TABLES DROPPED can name tableId tableid
 set "_ci=0"
-for /l %%i in (1,1,!RC_N!) do if "!RC_NAME_%%i!"=="%~1" set "_ci=%%i"
+for /l %%i in (1,1,!RC_N!) do if /i "!RC_NAME_%%i!"=="%~1" set "_ci=%%i"
+exit /b 0
+
+rem ============================================================================
+rem  SUBROUTINES - dropped tables
+rem ============================================================================
+:dt_schemas
+rem The schemas of UD_CAT to look in: all but information_schema, or those whose name contains
+rem DS_FILTER -> DS_N, DS_i
+set "DS_N=0"
+set "_flt=!DS_FILTER!"
+for /l %%i in (1,1,!SH_N!) do (
+  set "_x=!SH_NAME_%%i!"
+  set "_hit=1"
+  if "!_x!"=="information_schema" set "_hit="
+  if defined _flt call :name_has _x
+  if defined _hit (
+    set /a DS_N+=1
+    set "DS_!DS_N!=!_x!"
+  )
+)
+exit /b 0
+
+:dt_read_schema
+rem %1 = a number in DS. Its dropped tables -> the next DT entries, or DT_BAD and DT_ERR when
+rem the statement fails
+set "_sch=!DS_%~1!"
+set /a _done+=1
+if !DS_N! gtr 1 (
+  if defined ESC <nul set /p "=!ESC![1G!ESC![K   !_done! of !DS_N!: !_sch!"
+  if not defined ESC <nul set /p "=."
+)
+set "SQL_STMT=SHOW TABLES DROPPED IN `!UD_CAT!`.`!_sch!` LIMIT !DROPPED_LIMIT!"
+call :sql_run
+if errorlevel 1 (
+  set /a DT_BAD+=1
+  if not defined DT_ERR set "DT_ERR=!SQL_ERR!"
+  exit /b 0
+)
+call :sql_result
+if !RR_N! geq !DROPPED_LIMIT! set /a DT_MORE+=1
+for %%n in (catalogName schemaName tableName tableId tableType deletedAt createdAt createdBy owner comment) do (
+  call :sql_col %%n
+  set "DX_%%n=!_ci!"
+)
+for /l %%r in (1,1,!RR_N!) do call :dt_add %%r
+exit /b 0
+
+:dt_add
+rem %1 = a row of SHOW TABLES DROPPED -> the next DT entry
+for /f "tokens=1-10" %%a in ("!DX_catalogName! !DX_schemaName! !DX_tableName! !DX_tableId! !DX_tableType! !DX_deletedAt! !DX_createdAt! !DX_createdBy! !DX_owner! !DX_comment!") do (
+  set "_dc=!R_%~1_%%a!"
+  set "_ds=!R_%~1_%%b!"
+  set "_dn=!R_%~1_%%c!"
+  set "_did=!R_%~1_%%d!"
+  set "_dty=!R_%~1_%%e!"
+  set "_dat=!R_%~1_%%f!"
+  set "_dca=!R_%~1_%%g!"
+  set "_dcb=!R_%~1_%%h!"
+  set "_dow=!R_%~1_%%i!"
+  set "_dcm=!R_%~1_%%j!"
+)
+if not defined _dn exit /b 0
+if not defined _dc set "_dc=!UD_CAT!"
+if not defined _ds set "_ds=!_sch!"
+set /a DT_N+=1
+set "DT_FULL_!DT_N!=!_dc!.!_ds!.!_dn!"
+set "DT_SHOW_!DT_N!=!_dn!"
+if not defined UD_SCH set "DT_SHOW_!DT_N!=!_ds!.!_dn!"
+set "DT_ID_!DT_N!=!_did!"
+set "DT_TYPE_!DT_N!=!_dty!"
+set "DT_AT_!DT_N!=!_dat!"
+set "DT_CA_!DT_N!=!_dca!"
+set "DT_CB_!DT_N!=!_dcb!"
+set "DT_OWN_!DT_N!=!_dow!"
+set "DT_CMT_!DT_N!=!_dcm!"
+set "DT_DONE_!DT_N!="
+exit /b 0
+
+:dt_order
+rem DT_O_k = the entry shown as number k: by when it was dropped, the last one first
+for /l %%i in (1,1,!DT_N!) do set "DT_O_%%i=%%i"
+if !DT_N! lss 2 exit /b 0
+(
+  for /l %%i in (1,1,!DT_N!) do (
+    set "_k=!DT_AT_%%i!"
+    if not defined _k set "_k=0"
+    echo(!_k!#%%i
+  )
+) > "%SORTF%"
+sort /r "%SORTF%" /o "%NAMEF%"
+set "_k=0"
+for /f "usebackq tokens=2 delims=#" %%i in ("%NAMEF%") do (
+  set /a _k+=1
+  set "DT_O_!_k!=%%i"
+)
+exit /b 0
+
+:dt_row
+rem %1 = a number in the list: name, type, when it was dropped and its owner. Skipped when the
+rem name doesn't contain DT_FILTER
+set "_i=!DT_O_%~1!"
+set "_x=!DT_SHOW_%_i%!"
+set "_hit=1"
+set "_flt=!DT_FILTER!"
+if defined _flt call :name_has _x
+if not defined _hit exit /b 0
+set /a _shown+=1
+set "_num=    %~1"
+set "_nm=!_x!"
+call :pad _nm 44
+call :dt_type "!DT_TYPE_%_i%!"
+if "!_ty!"=="MATERIALIZED VIEW" set "_ty=MAT VIEW"
+if "!_ty!"=="STREAMING TABLE" set "_ty=STREAMING"
+call :pad _ty 10
+call :dt_when "!DT_AT_%_i%!"
+set "_w=!_when!"
+set "_wc="
+if defined DT_DONE_%_i% (
+  set "_w=brought back"
+  set "_wc=!cOk!"
+)
+call :pad _w 16
+echo  !cKey!!_num:~-4!!c0!  !_nm! !_ty! !_wc!!_w!!c0!  !cDim!!DT_OWN_%_i%!!c0!
+exit /b 0
+
+:dt_type
+rem %1 = a table type as SHOW TABLES DROPPED gives it -> _ty in capitals, with spaces for _
+set "_ty=%~1"
+if not defined _ty set "_ty=?"
+for %%c in (A B C D E F G H I J K L M N O P Q R S T U V W X Y Z) do set "_ty=!_ty:%%c=%%c!"
+set "_ty=!_ty:_= !"
+exit /b 0
+
+:dt_when
+rem %1 = a time as SHOW TABLES DROPPED gives it -> _when = YYYY-MM-DD HH:MM, or the value as it
+rem came when it has another form
+set "_when=%~1"
+if not defined _when exit /b 0
+call :only_digits _when
+if errorlevel 1 goto :dt_when_text
+call :ms_to_date "!_when!"
+if defined _date set "_when=!_date:~0,16!"
+exit /b 0
+:dt_when_text
+if not "!_when:~4,1!!_when:~7,1!"=="--" exit /b 0
+set "_when=!_when:~0,16!"
+set "_when=!_when:T= !"
 exit /b 0
 
 rem ============================================================================
@@ -4325,7 +4889,7 @@ findstr /i /c:"PERMISSION_DENIED" /c:"does not have" /c:"not authorized" /c:"INS
 if not errorlevel 1 (
   if "%~1"=="tables" (
     echo   !cDim!Your user is missing a privilege. Seeing a table needs USE CATALOG, USE SCHEMA and a!c0!
-    echo   !cDim!privilege on the table, like SELECT. Changing its retention needs ownership or MANAGE.!c0!
+    echo   !cDim!privilege on the table, like SELECT. Changing a table needs ownership or MANAGE on it.!c0!
   ) else echo   !cDim!Your user is missing a permission for this. Access changes need MANAGE, secret changes WRITE.!c0!
 )
 findstr /i /c:"refresh token" /c:"invalid_grant" /c:"auth login" /c:"default credentials" "%ERRF%" >nul 2>&1
@@ -4388,8 +4952,9 @@ for /l %%i in (1,1,%~2) do if "!_x!"=="%%i" set "PICK=%%i"
 exit /b 0
 
 :pad
-rem %1 = variable name, %2 = width up to 64. Pads with spaces, never cuts the value
-if not "!%~1:~%~2!"=="" exit /b 0
+rem %1 = variable name, %2 = width up to 64. Pads with spaces, never cuts the value. An
+rem empty one becomes all spaces: !x:~n! of an undefined x is ~n, not empty
+if defined %~1 if not "!%~1:~%~2!"=="" exit /b 0
 set "%~1=!%~1!                                                                "
 set "%~1=!%~1:~0,%~2!"
 exit /b 0
