@@ -2291,7 +2291,7 @@ if !DT_MORE! gtr 0 (
 if not "!DT_BAD!"=="!DS_N!" (
   echo   !cDim!Only the ones you may bring back are listed - all of them when you own the schema or its!c0!
   echo   !cDim!catalog or have MANAGE on the schema, else your own. They can be brought back for 7 days after!c0!
-  echo   !cDim!they were dropped, unless the schema or catalog keeps them for another time - K sets that.!c0!
+  echo   !cDim!they were dropped, unless the schema or catalog keeps them for another time - K shows and sets that.!c0!
 )
 echo(
 set "_mk=KRB"
@@ -2299,7 +2299,7 @@ if not "!DT_N!"=="0" (
   echo   !cKey![U]!c0! Bring one back             !cKey![F]!c0! Filter by name
   set "_mk=UFKRB"
 )
-echo   !cKey![K]!c0! Set how long tables dropped in !UD_NAME! are kept
+echo   !cKey![K]!c0! See or set how long tables dropped in !UD_NAME! are kept
 echo   !cKey![R]!c0! Read again                 !cKey![B]!c0! Back
 echo(
 call :menu !_mk!
@@ -2539,9 +2539,14 @@ if defined UD_SCH (
 )
 call :screen "How long dropped tables are kept in !UD_NAME!"
 echo(
+echo   !cDim!Reading how long !UD_NAME! keeps dropped tables...!c0!
+call :ud_now
+call :screen "How long dropped tables are kept in !UD_NAME!"
+echo(
+call :ud_now_show
+echo(
 echo   For how many days can a managed table dropped in the !UD_KIND! !cHead!!UD_NAME!!c0! be brought back
 echo   with UNDROP TABLE? 7 to 30, or 0 to turn UNDROP off.
-echo   !cDim!Databricks keeps them 7 days unless someone changed it - BrickBat can't read the setting.!c0!
 if "!UD_KIND!"=="schema" echo   !cDim!A setting here wins over the one of the catalog !UD_CAT!.!c0!
 if "!UD_KIND!"=="catalog" echo   !cDim!Schemas in !UD_CAT! with a setting of their own keep theirs.!c0!
 echo   !cDim!It counts for tables and volumes dropped from now on - those dropped before keep the time they had.!c0!
@@ -4540,6 +4545,89 @@ exit /b 0
 if not "!_when:~4,1!!_when:~7,1!"=="--" exit /b 0
 set "_when=!_when:~0,16!"
 set "_when=!_when:T= !"
+exit /b 0
+
+:ud_now
+rem How long UD_NAME keeps dropped tables now -> UD_H in hours, UD_FROM = schema, catalog or
+rem default: the schema's own setting, else its catalog's, else 7 days - one call each. SQL
+rem can't read it. UD_FROM stays empty when it can't be read: UD_WHY = old for a CLI before
+rem v1.5.0, which leaves the setting out of its answer, else the error is in ERRF
+set "UD_H="
+set "UD_FROM="
+set "UD_WHY=old"
+for /f "tokens=1,2 delims=v." %%a in ("!CLI_VER!") do (
+  if %%a gtr 1 set "UD_WHY="
+  if "%%a"=="1" if %%b geq 5 set "UD_WHY="
+)
+if defined UD_WHY exit /b 0
+if defined UD_SCH (
+  set "DBX_ARGS=schemas get "!UD_CAT!.!UD_SCH!" -p "!DBX_PROFILE!" -o json"
+  call :dbx_args
+  if not "!DBX_RC!"=="0" exit /b 0
+  call :ud_hours
+  if defined UD_H (
+    set "UD_FROM=schema"
+    exit /b 0
+  )
+)
+set "DBX_ARGS=catalogs get "!UD_CAT!" -p "!DBX_PROFILE!" -o json"
+call :dbx_args
+if not "!DBX_RC!"=="0" exit /b 0
+call :ud_hours
+if defined UD_H (
+  set "UD_FROM=catalog"
+  exit /b 0
+)
+set "UD_H=168"
+set "UD_FROM=default"
+exit /b 0
+
+:ud_hours
+rem OUTF = a schema or a catalog -> UD_H = its custom_max_retention_hours, empty when it has
+rem no setting of its own. Top-level keys are two spaces in
+set "UD_H="
+for /f "usebackq tokens=1,* delims=:" %%a in ("%OUTF%") do (
+  set "_r=%%a"
+  set "_v=%%b"
+  if "!_r:~0,2!"=="  " if not "!_r:~2,1!"==" " (
+    set "_k=!_r: =!"
+    set "_k=!_k:"=!"
+    if "!_k!"=="custom_max_retention_hours" (
+      call :clean_json_value
+      set "UD_H=!_v!"
+    )
+  )
+)
+if not defined UD_H exit /b 0
+call :only_digits UD_H
+if errorlevel 1 set "UD_H="
+if defined UD_H if not "!UD_H:~6!"=="" set "UD_H="
+exit /b 0
+
+:ud_now_show
+rem The line with how long UD_NAME keeps dropped tables now, from :ud_now
+if "!UD_WHY!"=="old" (
+  echo   !cDim!Databricks keeps them 7 days unless someone changed it. Databricks CLI v1.5.0 or newer!c0!
+  echo   !cDim!shows the setting here - update it under Info.!c0!
+  exit /b 0
+)
+if not defined UD_FROM (
+  call :first_err _e
+  echo   !cDim!Databricks keeps them 7 days unless someone changed it - BrickBat could not read the setting:!c0!
+  echo   !cErr!!_e!!c0!
+  exit /b 0
+)
+set "_on=, the default"
+if "!UD_FROM!"=="schema" set "_on=, set on the schema !UD_CAT!.!UD_SCH!"
+if "!UD_FROM!"=="catalog" set "_on=, set on the catalog !UD_CAT!"
+if "!UD_H!"=="0" (
+  echo   Now: !cWarn!off!c0!!_on! - UNDROP can't bring back tables dropped here.
+  exit /b 0
+)
+set /a "_d=UD_H/24, _m=UD_H%%24"
+set "_t=!UD_H! hours"
+if "!_m!"=="0" set "_t=!_d! days"
+echo   Now: !cHead!!_t!!c0!!_on!.
 exit /b 0
 
 rem ============================================================================
