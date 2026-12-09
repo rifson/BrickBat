@@ -6,6 +6,14 @@ A menu for the Databricks CLI in the Windows terminal.
 
 ## Features
 
+- [Profiles](#profiles)
+- [Secrets](#secrets)
+- [One scope in every environment](#one-scope-in-every-environment)
+- [Tables and their retention](#tables-and-their-retention)
+- [One table](#one-table)
+- [Dropped tables](#dropped-tables)
+- [Get started](#get-started)
+
 ### Profiles
 
 - Login status of every profile at a glance
@@ -13,6 +21,8 @@ A menu for the Databricks CLI in the Windows terminal.
 - A terminal where every `databricks` command uses the profile you picked
 
 ![Profiles: every profile with its login status, switching to qa, then a terminal where every databricks command uses qa](docs/screenshots/profiles.gif)
+
+**Do it yourself:** [the CLI commands for profiles](docs/COMMANDS.md#profiles)
 
 ### Secrets
 
@@ -23,6 +33,8 @@ A menu for the Databricks CLI in the Windows terminal.
 
 ![Secrets: every scope in the workspace filtered by name, then one scope opened, a key given a new value typed hidden, and the scope saved as a favourite](docs/screenshots/secrets.gif)
 
+**Do it yourself:** [the CLI commands for secrets](docs/COMMANDS.md#secrets)
+
 ### One scope in every environment
 
 - See one scope in dev, qa and prod side by side, and update a key in all of them from there
@@ -30,12 +42,16 @@ A menu for the Databricks CLI in the Windows terminal.
 
 ![One scope in every environment: analytics.dev.secrets looked up in every workspace and shown side by side, then a group given READ in dev and qa at once](docs/screenshots/compare.gif)
 
+**Do it yourself:** [the CLI commands for several environments at once](docs/COMMANDS.md#one-scope-in-every-environment)
+
 ### Tables and their retention
 
 - Browse catalogs and schemas, and search tables by name
 - See and change a Delta table's retention, for one table or a whole schema at once
 
 ![Tables: browsing to a schema, its tables listed with their retention, then the retention of every Delta table in it changed at once](docs/screenshots/tables.gif)
+
+**Do it yourself:** [the CLI commands and SQL for tables and retention](docs/COMMANDS.md#tables-and-their-retention)
 
 ### One table
 
@@ -45,6 +61,8 @@ A menu for the Databricks CLI in the Windows terminal.
 
 ![One table: its basics, then made append-only, then its history, filtered to the changes to its properties](docs/screenshots/table.gif)
 
+**Do it yourself:** [the CLI commands and SQL for one table](docs/COMMANDS.md#one-table)
+
 ### Dropped tables
 
 - Find dropped tables where you think they were, and bring one back
@@ -52,11 +70,13 @@ A menu for the Databricks CLI in the Windows terminal.
 
 ![Dropped tables: the tables dropped from a schema, one brought back, then the schema set to keep tables dropped from now on for 14 days](docs/screenshots/dropped-tables.gif)
 
+**Do it yourself:** [the SQL for dropped tables](docs/COMMANDS.md#dropped-tables)
+
 ## Get started
 
 Download [`brickbat.bat`](brickbat.bat) and double-click it. It runs on Windows 10 or 11 from any folder, works with AWS, Azure and Google Cloud workspaces, and offers to install the Databricks CLI if you don't have it.
 
-Screenshots and details are in the [guide](docs/GUIDE.md).
+Screenshots and details are in the [guide](docs/GUIDE.md). To do the same without BrickBat, use the CLI commands and SQL in [Commands and SQL](docs/COMMANDS.md).
 
 ---
 
