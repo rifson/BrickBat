@@ -53,11 +53,12 @@ const screen = (title, prof = ACTIVE) => [
 ];
 const choose = () => [line('   Choose: ', CURSOR)];
 const prompt = (text) => [line(text, CURSOR)];
-const profileRow = (p, i, num) => {
-  const mark = p === ACTIVE ? ['  ', br('►'), ' '] : ['    '];
+// active is the profile BrickBat uses, def the CLI's default - another one once you switch
+const profileRow = (p, i, num, active = ACTIVE, def = PROFILES.find((q) => q.def)) => {
+  const mark = p === active ? ['  ', br('►'), ' '] : ['    '];
   const n = num ? [k(L(String(i + 1), 2)), '  '] : [];
   const s = p.ok ? ok('● logged in    ') : er('○ not logged in');
-  const x = p.def ? ['  ', d('CLI default')] : [];
+  const x = p === def ? ['  ', d('CLI default')] : [];
   return line(...mark, ...n, P(p.name, 16), ' ', s, '  ', d(p.host), ...x);
 };
 const listRow = (i, name, type = 'Databricks') =>
@@ -73,15 +74,16 @@ const aclRow = (i, prin, perm) => {
 // ---- screens ----------------------------------------------------------------
 const screens = {};
 
-screens['front-page'] = [
+// the front page, for the profile in use - and the CLI's default, which follows it when switched
+const frontPage = (active = ACTIVE, def = PROFILES.find((q) => q.def)) => [
   ...banner(),
   line(),
-  line('  ', d('Profile    '), h(ACTIVE.name), '   ', d('CLI default')),
-  line('  ', d('Workspace  '), ACTIVE.host),
+  line('  ', d('Profile    '), h(active.name), ...(active === def ? ['   ', d('CLI default')] : [])),
+  line('  ', d('Workspace  '), active.host),
   line('  ', d('Status     '), ok('● Logged in'), ' as ', h(USER)),
   line(),
   line('  ', d('ENVIRONMENTS')),
-  ...PROFILES.map((p, i) => profileRow(p, i)),
+  ...PROFILES.map((p, i) => profileRow(p, i, false, active, def)),
   line(),
   line('  ', k('[S]'), ' Secrets          ', k('[P]'), ' Switch profile    ', k('[T]'), ' Terminal with this profile'),
   line('  ', k('[D]'), ' Tables           ', k('[N]'), ' New profile       ', k('[W]'), ' Open workspace in browser'),
@@ -90,6 +92,7 @@ screens['front-page'] = [
   line(),
   ...choose(),
 ];
+screens['front-page'] = frontPage();
 
 screens['switch-profile'] = [
   ...screen('Switch profile'),
@@ -141,7 +144,7 @@ screens['scope-list'] = [
   line('  ', d('214 scopes')),
   line(),
   line('  ', k('[O]'), ' Open a scope     ', k('[F]'), ' Filter by name     ', k('[B]'), ' Back'),
-  line('  ', d("Filter down to 20 scopes or fewer to look inside them for a key or someone's access.")),
+  line('  ', d('Filter down to 20 scopes or fewer to look inside them or change several at once.')),
   line(),
   ...choose(),
 ];
@@ -190,15 +193,16 @@ screens['scope-set'] = [
   ...choose(),
 ];
 
-screens['scope'] = [
+// updated is api_key's date, a new one once A gave it a new value; fav once S saved it as a favourite
+const scopePage = ({ updated = '2026-07-28 11:30 UTC', fav = false } = {}) => [
   ...screen('Scope analytics.dev.secrets'),
   line(),
-  line('  ', d('Scope        '), h('analytics.dev.secrets')),
+  line('  ', d('Scope        '), h('analytics.dev.secrets'), ...(fav ? ['  ', wn('favourite')] : [])),
   line('  ', d('Backend      '), 'Databricks'),
   line('  ', d('Environment  '), 'dev  ', d(ACTIVE.host)),
   line(),
   line('  ', h('SECRETS'), '  ', d('keys only, values are never shown')),
-  secretRow(1, 'api_key', '2026-07-28 11:30 UTC'),
+  secretRow(1, 'api_key', updated),
   secretRow(2, 'service_account.json', '2026-05-02 08:15 UTC'),
   secretRow(3, 'warehouse_token', '2026-09-20 10:00 UTC'),
   line(),
@@ -210,11 +214,12 @@ screens['scope'] = [
   line(),
   line('  ', k('[A]'), ' Add or update a secret     ', k('[D]'), ' Delete a secret'),
   line('  ', k('[G]'), ' Grant or change access     ', k('[X]'), ' Remove access'),
-  line('  ', k('[S]'), ' Save as favourite          ', k('[E]'), ' This scope in every environment'),
+  line('  ', k('[S]'), ' ' + P(fav ? 'Remove from favourites' : 'Save as favourite', 27), k('[E]'), ' This scope in every environment'),
   line('  ', k('[Z]'), ' Delete this scope          ', k('[R]'), ' Reload        ', k('[B]'), ' Back'),
   line(),
   ...choose(),
 ];
+screens['scope'] = scopePage();
 
 // one scope per environment: numbered like a list, keys numbered the same everywhere
 const cmpEnv = (p, n, scope, keys, acls) => [
@@ -229,7 +234,8 @@ const cmpEnv = (p, n, scope, keys, acls) => [
   }),
   line(),
 ];
-screens['compare'] = [
+// granted adds the READ that G gives ml-engineers in both scopes - last, as the API lists it
+const compareScreen = (granted = false) => [
   ...screen('analytics.*.secrets in every environment'),
   line(),
   line('  ', d('* is one of: dev test tst qa uat stg stage staging preprod prod prd')),
@@ -237,10 +243,11 @@ screens['compare'] = [
   ...cmpEnv(PROFILES[0], 1, 'analytics.dev.secrets',
     [[1, 'api_key', '2026-07-28 11:30 UTC'], [2, 'service_account.json', '2026-05-02 08:15 UTC'],
       [3, 'warehouse_token', '2026-09-20 10:00 UTC']],
-    [['data-platform-admins', 'MANAGE'], ['analytics-engineers', 'WRITE'], ['analytics-readers', 'READ']]),
+    [['data-platform-admins', 'MANAGE'], ['analytics-engineers', 'WRITE'], ['analytics-readers', 'READ'],
+      ...(granted ? [['ml-engineers', 'READ']] : [])]),
   ...cmpEnv(PROFILES[1], 2, 'analytics.qa.secrets',
     [[1, 'api_key', '2026-08-04 09:12 UTC']],
-    [['data-platform-admins', 'MANAGE'], ['analytics-readers', 'READ']]),
+    [['data-platform-admins', 'MANAGE'], ['analytics-readers', 'READ'], ...(granted ? [['ml-engineers', 'READ']] : [])]),
   line('  ', d('prod - skipped, not logged in')),
   line('  ', h('azure-sandbox'), '  ', d(PROFILES[3].host)),
   line('  ', d('  No matching scope here.')),
@@ -253,6 +260,7 @@ screens['compare'] = [
   line(),
   ...choose(),
 ];
+screens['compare'] = compareScreen();
 
 screens['new-profile'] = [
   ...screen('New profile'),
@@ -272,16 +280,20 @@ screens['new-profile'] = [
   ...prompt('   Profile name (blank = back): staging'),
 ];
 
-const PS = (cmd) => line(br('[BrickBat:dev]'), ' C:\\Users\\jane>', cmd);
-screens['terminal'] = [
+const PS = (cmd, prof = 'dev') => line(br(`[BrickBat:${prof}]`), ' C:\\Users\\jane>', cmd);
+// T on the front page: what is shown above the first prompt
+const terminal = (p = ACTIVE) => [
   line(),
-  line('  ', br('█ BRICKBAT'), '  ', d('·'), '  ', h('Terminal for dev')),
+  line('  ', br('█ BRICKBAT'), '  ', d('·'), '  ', h(`Terminal for ${p.name}`)),
   line(),
-  line('  Every databricks command in here uses profile ', h('dev'), '  ', d(ACTIVE.host)),
+  line('  Every databricks command in here uses profile ', h(p.name), '  ', d(p.host)),
   line('  Type ', h('exit'), ' to go back to BrickBat.'),
   line(),
   line('  ', d('Try:  databricks current-user me     databricks clusters list     databricks secrets list-scopes')),
   line(),
+];
+screens['terminal'] = [
+  ...terminal(),
   // piped, so the CLI prints no colours; the column fits the longest scope name in the workspace
   PS('databricks secrets list-scopes | findstr analytics'),
   ...FILTERED.map((n) => line(P(n, 29), 'DATABRICKS')),
@@ -293,27 +305,39 @@ screens['terminal'] = [
 const ret = (v, def) => (v ? P(v, 13) : d(P(`${def} days`, 13)));
 const tableRow = (i, name, type, log, del, why) => line(' ', k(L(String(i), 4)), '  ', P(name, 52), ' ', P(type, 10), ' ',
   ...(why ? [d(why)] : [ret(log, 30), ' ', ret(del, 7)]));
-screens['tables-list'] = [
+// the tables in main.sales: name, type, history and deleted files - blank for the default - or why
+// they have no retention
+const TABLES = [
+  ['main.sales.customers', 'MANAGED', '', ''],
+  ['main.sales.daily_revenue', 'MAT VIEW', '', '', 'materialized view'],
+  ['main.sales.order_events', 'STREAMING', '', '', 'streaming table'],
+  ['main.sales.order_lines', 'MANAGED', '90 days', '14 days'],
+  ['main.sales.orders', 'MANAGED', '90 days', '14 days'],
+  ['main.sales.orders_raw_csv', 'EXTERNAL', '', '', 'CSV table, not Delta'],
+  ['main.sales.payments', 'MANAGED', '', ''],
+  ['main.sales.refunds', 'EXTERNAL', '', '7 days'],
+  ['main.sales.top_customers_v', 'VIEW', '', '', 'view'],
+];
+const tablesPage = (tables = TABLES) => [
   ...screen('Tables in main.sales'),
   line(),
   line('  ', d('     ' + P('Table', 53) + P('Type', 11) + P('History', 14) + 'Deleted files')),
-  tableRow(1, 'main.sales.customers', 'MANAGED', '', ''),
-  tableRow(2, 'main.sales.daily_revenue', 'MAT VIEW', '', '', 'materialized view'),
-  tableRow(3, 'main.sales.order_events', 'STREAMING', '', '', 'streaming table'),
-  tableRow(4, 'main.sales.order_lines', 'MANAGED', '90 days', '14 days'),
-  tableRow(5, 'main.sales.orders', 'MANAGED', '90 days', '14 days'),
-  tableRow(6, 'main.sales.orders_raw_csv', 'EXTERNAL', '', '', 'CSV table, not Delta'),
-  tableRow(7, 'main.sales.payments', 'MANAGED', '', ''),
-  tableRow(8, 'main.sales.refunds', 'EXTERNAL', '', '7 days'),
-  tableRow(9, 'main.sales.top_customers_v', 'VIEW', '', '', 'view'),
+  ...tables.map((t, i) => tableRow(i + 1, ...t)),
   line(),
-  line('  ', d('9 tables')),
+  line('  ', d(`${tables.length} tables`)),
   line(),
   line('  ', k('[O]'), ' Open a table     ', k('[F]'), ' Filter by name     ', k('[B]'), ' Back'),
   line('  ', k('[R]'), ' Change the retention of some or all of them'),
   line('  ', k('[U]'), ' Dropped tables in main.sales - bring one back, or set how long they are kept'),
   line(),
+  ...choose(),
+];
+screens['tables-list'] = [
+  ...tablesPage().slice(0, -1),
   line('   Choose: R'),
+  line(),
+  line('  Changes the retention of the tables you pick. Views, pipeline tables and tables'),
+  line('  that are not Delta are left out.'),
   line(),
   line('  ', d('History is how far back time travel and DESCRIBE HISTORY reach. Deleted files is how')),
   line('  ', d('long VACUUM keeps files the table no longer uses. Defaults: 30 and 7 days. Time travel')),
@@ -326,14 +350,16 @@ screens['tables-list'] = [
   line('  ', d('Left out 4 - views, pipeline tables and tables that are not Delta.')),
 ];
 
-screens['table'] = [
+// on once A turned append-only on - that also moves the Updated time
+const tablePage = (on = false) => [
   ...screen('Table main.sales.orders'),
   line(),
   line('  ', d('Table        '), h('main.sales.orders')),
   line('  ', d('Type         '), 'MANAGED  ', d('·'), '  DELTA'),
   line('  ', d('Owner        '), 'sales-data-engineers'),
   line('  ', d('Created      '), '2025-03-14 09:12 UTC  ', d('by jane.doe@example.com')),
-  line('  ', d('Updated      '), '2026-11-25 22:40 UTC  ', d('by etl-orders@example.com')),
+  on ? line('  ', d('Updated      '), '2026-12-09 10:51 UTC  ', d(`by ${USER}`))
+    : line('  ', d('Updated      '), '2026-11-25 22:40 UTC  ', d('by etl-orders@example.com')),
   line('  ', d('Location     '), 's3://acme-uc-dev/metastore/1f0c/tables/8a2e41c7'),
   line('  ', d('Comment      '), 'One row per order, loaded hourly from the shop'),
   line('  ', d('Columns      '), '14  ', d('C lists them')),
@@ -345,10 +371,11 @@ screens['table'] = [
   line('  ', d('Table properties delta.logRetentionDuration and delta.deletedFileRetentionDuration.')),
   line(),
   line('  ', h('WRITES')),
-  line('  ', d('Append-only    '), P('off', 10), d(P('default', 9) + 'rows can be added, changed and deleted')),
+  on ? line('  ', d('Append-only    '), wn(P('on', 10)), d(P('', 9) + 'rows can only be added - UPDATE, DELETE and MERGE that change rows fail'))
+    : line('  ', d('Append-only    '), P('off', 10), d(P('default', 9) + 'rows can be added, changed and deleted')),
   line('  ', d('Table property delta.appendOnly.')),
   line(),
-  line('  ', k('[R]'), ' Change retention           ', k('[A]'), ' Turn append-only on'),
+  line('  ', k('[R]'), ' Change retention           ', k('[A]'), on ? ' Turn append-only off' : ' Turn append-only on'),
   line('  ', k('[H]'), ' History and files - every action on the table'),
   line('  ', k('[C]'), ' Show the columns           ', k('[W]'), ' Open in Catalog Explorer'),
   line('  ', k('[U]'), ' Dropped tables in main.sales - bring one back, or set how long they are kept'),
@@ -356,16 +383,20 @@ screens['table'] = [
   line(),
   ...choose(),
 ];
+screens['table'] = tablePage();
 
-const droppedRow = (i, name, type, when, owner) => line(' ', k(L(String(i), 4)), '  ', P(name, 44), ' ', P(type, 10), ' ',
-  P(when, 16), '  ', d(owner));
-screens['dropped-tables'] = [
+// col colours the when column, as ok does for a table that was brought back
+const droppedRow = (i, name, type, when, owner, col = String) => line(' ', k(L(String(i), 4)), '  ', P(name, 44), ' ', P(type, 10), ' ',
+  col(P(when, 16)), '  ', d(owner));
+// back once U brought refunds_2025 back
+const droppedPage = (back = false) => [
   ...screen('Dropped tables in main.sales'),
   line(),
   line('  ', d('     ' + P('Table', 45) + P('Type', 11) + P('Dropped, UTC', 18) + 'Owner')),
   droppedRow(1, 'orders', 'MANAGED', '2026-12-07 14:02', 'sales-data-engineers'),
   droppedRow(2, 'orders_backfill_tmp', 'MANAGED', '2026-12-06 03:10', 'etl-orders@example.com'),
-  droppedRow(3, 'refunds_2025', 'EXTERNAL', '2026-12-03 16:45', USER),
+  back ? droppedRow(3, 'refunds_2025', 'EXTERNAL', 'brought back', USER, ok)
+    : droppedRow(3, 'refunds_2025', 'EXTERNAL', '2026-12-03 16:45', USER),
   droppedRow(4, 'orders', 'MANAGED', '2026-12-01 08:30', 'sales-data-engineers'),
   line(),
   line('  ', d('4 dropped tables, the last one dropped first')),
@@ -379,44 +410,54 @@ screens['dropped-tables'] = [
   line(),
   ...choose(),
 ];
+screens['dropped-tables'] = droppedPage();
 
 const hist = (v, ts, op, who, detail) => {
   const maint = /VACUUM|OPTIMIZE|TBLPROPERTIES|RESTORE/.test(op);
+  // the script cuts a detail line longer than 104 characters to its first 101 and ...
+  const det = detail && detail.length > 104 ? detail.slice(0, 101) + '...' : detail;
   return [
     line(' ', k(L(String(v), 9)), '  ', ts, '  ', maint ? wn(P(op, 34)) : P(op, 34), ' ', d(who)),
-    ...(detail ? [line('             ', d(detail))] : []),
+    ...(det ? [line('             ', d(det))] : []),
   ];
 };
-screens['table-history'] = [
+// the versions of main.sales.orders, newest first: version, when, operation, by and its details
+const HIST = [
+  [2218, '2026-11-25 22:40', 'MERGE', 'etl-orders@example.com',
+    'predicate=[(target.order_id = source.order_id)]   numTargetRowsInserted=412   numTargetRowsUpdated=37   numOutputRows=449'],
+  [2217, '2026-11-25 21:40', 'MERGE', 'etl-orders@example.com',
+    'predicate=[(target.order_id = source.order_id)]   numTargetRowsInserted=388   numTargetRowsUpdated=21   numOutputRows=409'],
+  [2216, '2026-11-25 04:02', 'VACUUM END', 'predictive-optimization',
+    'status=COMPLETED   numDeletedFiles=316   numVacuumedDirectories=1'],
+  [2215, '2026-11-25 04:00', 'VACUUM START', 'predictive-optimization',
+    'retentionCheckEnabled=true   defaultRetentionMillis=1209600000   numFilesToDelete=316   sizeOfDataToDelete=9.4e9'],
+  [2214, '2026-11-25 03:31', 'OPTIMIZE', 'predictive-optimization',
+    'predicate=[]   auto=true   zOrderBy=[]   numRemovedFiles=288   numAddedFiles=12   numRemovedBytes=8803162112'],
+  [2213, '2026-11-24 16:05', 'SET TBLPROPERTIES', 'jane.doe@example.com',
+    'properties={delta.logRetentionDuration:interval 90 days,delta.deletedFileRetentionDuration:interval 14 days}'],
+  [2212, '2026-11-24 15:40', 'DELETE', 'jane.doe@example.com',
+    'predicate=[(order_date < 2019-01-01)]   numDeletedRows=18204   numRemovedFiles=31   numAddedFiles=4'],
+];
+// rows are the versions shown, last the time of the last change, filter what F filtered them on
+const historyPage = ({ rows = HIST, last = '2026-11-25 22:40 UTC', filter } = {}) => [
   ...screen('History of main.sales.orders'),
   line(),
-  line('  ', d('Files now    '), '1284 files, 38.6 GB  ', d('last change'), ' 2026-11-25 22:40 UTC'),
+  line('  ', d('Files now    '), '1284 files, 38.6 GB  ', d('last change'), ' ' + last),
   line('  ', d('Retention    '), 'history 90 days, deleted files 14 days  ', d('older versions leave the history, and')),
   line('  ', d('             VACUUM deletes the files they used once those are older than the deleted-file retention')),
   line(),
   line(d('   Version  When, UTC         Operation                          By')),
-  ...hist(2218, '2026-11-25 22:40', 'MERGE', 'etl-orders@example.com',
-    'predicate=[(target.order_id = source.order_id)]   numTargetRowsInserted=412   numTargetRowsUpdated=37   numOutputRows=449'),
-  ...hist(2217, '2026-11-25 21:40', 'MERGE', 'etl-orders@example.com',
-    'predicate=[(target.order_id = source.order_id)]   numTargetRowsInserted=388   numTargetRowsUpdated=21   numOutputRows=409'),
-  ...hist(2216, '2026-11-25 04:02', 'VACUUM END', 'predictive-optimization',
-    'status=COMPLETED   numDeletedFiles=316   numVacuumedDirectories=1'),
-  ...hist(2215, '2026-11-25 04:00', 'VACUUM START', 'predictive-optimization',
-    'retentionCheckEnabled=true   defaultRetentionMillis=1209600000   numFilesToDelete=316   sizeOfDataToDelete=9.4e9'),
-  ...hist(2214, '2026-11-25 03:31', 'OPTIMIZE', 'predictive-optimization',
-    'predicate=[]   auto=true   zOrderBy=[]   numRemovedFiles=288   numAddedFiles=12   numRemovedBytes=8803162112'),
-  ...hist(2213, '2026-11-24 16:05', 'SET TBLPROPERTIES', 'jane.doe@example.com',
-    'properties={delta.logRetentionDuration:interval 90 days,delta.deletedFileRetentionDuration:interval 14 days}'),
-  ...hist(2212, '2026-11-24 15:40', 'DELETE', 'jane.doe@example.com',
-    'predicate=[(order_date < 2019-01-01)]   numDeletedRows=18204   numRemovedFiles=31   numAddedFiles=4'),
+  ...rows.flatMap((r) => hist(...r)),
   line(),
-  line('  ', d('The last 30 versions, newest first. HISTORY_LIMIT at the top of brickbat.bat sets how many.')),
+  filter ? line('  ', d(`Filter: operations containing ${filter}  -  ${rows.length} of the last 30 versions shown`))
+    : line('  ', d('The last 30 versions, newest first. HISTORY_LIMIT at the top of brickbat.bat sets how many.')),
   line(),
   line('  ', k('[V]'), ' Everything about one version     ', k('[F]'), ' Filter by operation, like VACUUM'),
   line('  ', k('[R]'), ' Read again                       ', k('[B]'), ' Back'),
   line(),
   ...choose(),
 ];
+screens['table-history'] = historyPage();
 
 // ---- page -------------------------------------------------------------------
 const esc = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
@@ -469,8 +510,9 @@ ${caption === undefined ? '' : `<div class="cap"><span class="mark"></span><span
 </div></div></body></html>`;
 
 const width = (lines) => Math.max(...lines.map((l) => l.reduce((n, s) => n + [...s.t].length, 0)));
-module.exports = { k, d, h, ok, er, wn, br, P, L, line, CURSOR, PROFILES, ACTIVE, banner, screen, screens, html, width,
-  SEARCH, searchRow };
+module.exports = { k, d, h, ok, er, wn, br, P, L, line, CURSOR, USER, PROFILES, ACTIVE, banner, screen, screens, html, width,
+  profileRow, frontPage, listRow, secretRow, aclRow, TAIL, FILTERED, SEARCH, searchRow, planRow, cmpEnv, PS, terminal,
+  scopePage, compareScreen, ret, tableRow, TABLES, tablesPage, tablePage, droppedRow, droppedPage, hist, HIST, historyPage };
 
 if (require.main === module) (async () => {
   fs.mkdirSync(OUT, { recursive: true });
