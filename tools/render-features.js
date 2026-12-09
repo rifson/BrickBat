@@ -394,7 +394,7 @@ GIFS['dropped-tables'] = () => {
   const CAP = {
     list: 'The tables dropped from a schema, the last one dropped first',
     back: 'Bring a dropped table back',
-    keep: 'Set how long dropped tables can be brought back',
+    keep: 'See how long dropped tables are kept now, then keep them longer',
     after: 'Back in the list of tables',
   };
   const NAME = 'main.sales.refunds_2025';
@@ -422,10 +422,12 @@ GIFS['dropped-tables'] = () => {
     line('  ', k('[O]'), ` Open ${NAME}     `, k('[B]'), ' Back to the dropped tables'), line(), waiting];
   const after = droppedPage(true);
   const top = [...screen('How long dropped tables are kept in main.sales'), line()];
+  // K reads the setting of the schema, then of its catalog, before it asks
+  const reading = loading('How long dropped tables are kept in main.sales', 'Reading how long main.sales keeps dropped tables...');
   const days = (t, cursor) => [...top,
+    line('  Now: ', h('7 days'), ', the default.'), line(),
     line('  For how many days can a managed table dropped in the schema ', h('main.sales'), ' be brought back'),
     line('  with UNDROP TABLE? 7 to 30, or 0 to turn UNDROP off.'),
-    line('  ', d("Databricks keeps them 7 days unless someone changed it - BrickBat can't read the setting.")),
     line('  ', d('A setting here wins over the one of the catalog main.')),
     line('  ', d('It counts for tables and volumes dropped from now on - those dropped before keep the time they had.')),
     line(), typing('   Days (blank = back): ', t, cursor)];
@@ -456,7 +458,8 @@ GIFS['dropped-tables'] = () => {
   show(lastLine(back, choose('B')), 400, CAP.back, 'B');
   hold(after, 1400, CAP.back);
   show(lastLine(after, choose('K')), 400, CAP.keep, 'K');
-  hold(days('', true), 2000, CAP.keep);
+  show(reading, 900, CAP.keep);
+  hold(days('', true), 2800, CAP.keep);
   type('14', (t) => days(t, true), CAP.keep);
   show(days('14', false), 300, CAP.keep, 'Enter');
   hold(confirm(false), 2800, CAP.keep);
