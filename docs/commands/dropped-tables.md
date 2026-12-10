@@ -14,10 +14,12 @@ SHOW TABLES DROPPED IN main.sales;
 UNDROP TABLE main.sales.orders;
 ```
 
-If more dropped tables have the same name, use the `tableId` from `SHOW TABLES DROPPED`:
+## Recover a dropped table by its ID
+
+Use the ID if more dropped tables have the same name. To find the ID, run [`SHOW TABLES DROPPED`](#show-the-dropped-tables-in-a-schema). Copy the value in the `tableId` column. `deletedAt` shows when each table was dropped.
 
 ```sql
-UNDROP TABLE WITH ID '<tableId>';
+UNDROP TABLE WITH ID '3f2a9c41-7b6e-4d1a-9c85-0e4b7a2f6d19';
 ```
 
 ## Show how long dropped tables are kept

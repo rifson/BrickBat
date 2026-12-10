@@ -27,6 +27,9 @@ These pages show the Databricks CLI commands and the SQL that BrickBat uses. Use
   - [Find tables by name](tables.md#find-tables-by-name)
   - [Show the retention of a table](tables.md#show-the-retention-of-a-table)
   - [Change the retention of a table](tables.md#change-the-retention-of-a-table)
+  - [Show the older versions that you can go back to](tables.md#show-the-older-versions-that-you-can-go-back-to)
+  - [Read an older version of a table](tables.md#read-an-older-version-of-a-table)
+  - [Restore a table to an older version](tables.md#restore-a-table-to-an-older-version)
 - [One table](table.md)
   - [Show the basics of a table](table.md#show-the-basics-of-a-table)
   - [Make a table append-only](table.md#make-a-table-append-only)
@@ -35,6 +38,7 @@ These pages show the Databricks CLI commands and the SQL that BrickBat uses. Use
 - [Dropped tables](dropped-tables.md)
   - [Show the dropped tables in a schema](dropped-tables.md#show-the-dropped-tables-in-a-schema)
   - [Recover a dropped table](dropped-tables.md#recover-a-dropped-table)
+  - [Recover a dropped table by its ID](dropped-tables.md#recover-a-dropped-table-by-its-id)
   - [Show how long dropped tables are kept](dropped-tables.md#show-how-long-dropped-tables-are-kept)
   - [Set how long dropped tables are kept](dropped-tables.md#set-how-long-dropped-tables-are-kept)
 
