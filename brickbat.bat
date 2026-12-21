@@ -4861,7 +4861,7 @@ call :dt_when "!DT_AT_%_i%!"
 set "_w=!_when!"
 set "_wc="
 if defined DT_DONE_%_i% (
-  set "_w=brought back"
+  set "_w=recovered"
   set "_wc=!cOk!"
 )
 call :pad _w 16
