@@ -20,10 +20,10 @@ The list shows each table with its type, when it was dropped and its owner. The 
 | --- | --- |
 | **U** | Recover a table. |
 | **F** | Filter the list by name. |
-| **K** | See or set how long dropped tables are kept. |
+| **K** | See or change how long Databricks keeps dropped tables. |
 | **R** | Read the list again. |
 
-Databricks lists only the tables that you can recover. If you own the schema or its catalog, or have MANAGE on the schema, you see all of them. If not, you see only your tables.
+BrickBat shows only the dropped tables that you can recover. If you own the schema or its catalog, or have MANAGE on the schema, you see all of them. If not, you see only your tables.
 
 ## Recover a table
 
@@ -35,13 +35,13 @@ Primary keys and foreign keys do not come back. Add them again with `ALTER TABLE
 
 ## If the name is in use
 
-If a table with that name exists now, press **N**. Then type a new name for the current table. BrickBat renames the current table, and then recovers the dropped table.
+If a table with that name is there now, press **N**. Then type a new name for the current table at `New table name (blank = back):`. BrickBat renames the current table, and then recovers the dropped table.
 
 Jobs, queries and views that use the name then read the recovered table.
 
 If the rename works but the recovery fails, BrickBat shows **N** again. Press it to give the current table its old name again.
 
-## How long dropped tables are kept
+## How long Databricks keeps dropped tables
 
 Press **K** in the list of dropped tables. BrickBat shows the time now, and where it comes from. For example:
 

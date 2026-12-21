@@ -135,7 +135,7 @@ if "!NEED_CHECK!"=="1" (
   cls
   call :banner
   echo(
-  echo   !cDim!Checking your profiles and logins...!c0!
+  echo   !cDim!BrickBat reads your profiles and logins.!c0!
   call :check_status
 )
 cls
@@ -150,7 +150,7 @@ goto :main_none
 echo   !cKey![S]!c0! Secrets          !cKey![P]!c0! Switch profile    !cKey![T]!c0! Terminal with this profile
 echo   !cKey![D]!c0! Tables           !cKey![N]!c0! New profile       !cKey![W]!c0! Open workspace in browser
 echo   !cKey![L]!c0! Log in again     !cKey![O]!c0! Log out           !cKey![I]!c0! Info and update
-echo   !cKey![R]!c0! Refresh          !cKey![Q]!c0! Quit
+echo   !cKey![R]!c0! Read again       !cKey![Q]!c0! Quit
 echo(
 call :menu SDPTLNWOIRQ
 if "!MENU_KEY!"=="S" goto :secrets_menu
@@ -167,9 +167,9 @@ if "!MENU_KEY!"=="Q" goto :quit
 goto :main
 
 :main_out
-echo   !cKey![L]!c0! Log in to !cHead!!DBX_PROFILE!!c0! - your browser opens for the sign-in
+echo   !cKey![L]!c0! Log in to !cHead!!DBX_PROFILE!!c0!. The sign-in page opens in your browser.
 echo   !cKey![P]!c0! Switch profile   !cKey![N]!c0! New profile       !cKey![O]!c0! Log out or remove this profile
-echo   !cKey![I]!c0! Info and update  !cKey![R]!c0! Refresh           !cKey![Q]!c0! Quit
+echo   !cKey![I]!c0! Info and update  !cKey![R]!c0! Read again        !cKey![Q]!c0! Quit
 echo(
 call :menu LPNOIRQ
 if "!MENU_KEY!"=="L" goto :do_login
@@ -182,8 +182,8 @@ if "!MENU_KEY!"=="Q" goto :quit
 goto :main
 
 :main_none
-echo   !cKey![N]!c0! New profile - connect a workspace, the sign-in happens in your browser
-echo   !cKey![I]!c0! Info and update  !cKey![R]!c0! Refresh           !cKey![Q]!c0! Quit
+echo   !cKey![N]!c0! New profile: connect a workspace. The sign-in page opens in your browser.
+echo   !cKey![I]!c0! Info and update  !cKey![R]!c0! Read again        !cKey![Q]!c0! Quit
 echo(
 call :menu NIRQ
 if "!MENU_KEY!"=="N" goto :new_profile
@@ -204,7 +204,7 @@ call :screen "Switch profile"
 echo(
 for /l %%i in (1,1,!PF_N!) do call :print_profile_row %%i num
 echo(
-if "!SYNC_CLI_DEFAULT!"=="1" echo   !cDim!The profile you pick also becomes the default for plain databricks commands.!c0!
+if "!SYNC_CLI_DEFAULT!"=="1" echo   !cDim!The profile that you select also becomes the default for databricks commands without -p.!c0!
 call :pick_number !PF_N! "   Profile number (blank = back): "
 if not defined PICK goto :main
 for %%i in (!PICK!) do set "_newp=!PF_NAME_%%i!"
@@ -216,13 +216,13 @@ goto :main
 if not defined DBX_PROFILE goto :new_profile
 call :screen "Log in"
 echo(
-echo   Logging in to !cHead!!DBX_PROFILE!!c0!  !cDim!!DBX_HOST!!c0!
-echo   Your browser opens now. Finish the sign-in there and come back to this window.
+echo   Profile !cHead!!DBX_PROFILE!!c0!  !cDim!!DBX_HOST!!c0!
+echo   Your browser opens now. Sign in there. Then go back to this window.
 echo(
 databricks auth login --profile "!DBX_PROFILE!"
 if errorlevel 1 (
   echo(
-  echo   !cErr!The login did not complete.!c0!
+  echo   !cErr!The login did not complete. Read the message above.!c0!
   call :pause_any
 )
 set "NEED_CHECK=1"
@@ -231,53 +231,58 @@ goto :main
 :new_profile
 call :screen "New profile"
 echo(
-echo   Connect a Databricks workspace. You sign in with your own account in the browser.
-echo   !cDim!The CLI cannot create Databricks users - your admins add those - so this adds a profile.!c0!
+echo   Connect a Databricks workspace. Sign in with your own account in the browser.
+echo   !cDim!BrickBat adds a profile on this computer. It cannot add Databricks users.!c0!
+echo   !cDim!Your admins add the users.!c0!
 echo(
-echo   Paste the workspace URL. Straight from the browser address bar is fine.
+echo   Copy the workspace URL from the address bar of your browser. Then paste it here.
 echo   !cDim!For example  https://dbc-a1b2c3d4-e5f6.cloud.databricks.com        AWS!c0!
 echo   !cDim!             https://adb-1234567890123456.7.azuredatabricks.net    Azure!c0!
 echo   !cDim!             https://1234567890123456.7.gcp.databricks.com         Google Cloud!c0!
 echo(
+:new_profile_url
 set "NEW_HOST="
 set /p "NEW_HOST=!c0!   Workspace URL (blank = back): "
 if not defined NEW_HOST goto :main
+set "NEW_HOST=!NEW_HOST:"=!"
+call :trim_var NEW_HOST
+if not defined NEW_HOST goto :main
 call :normalize_host
-if not defined NEW_HOST goto :new_profile
-echo   !cDim!Using !NEW_HOST!!c0!
+if not defined NEW_HOST (
+  echo   !cErr!BrickBat cannot read this URL. Copy it from the address bar of your browser.!c0!
+  goto :new_profile_url
+)
+echo   !cDim!BrickBat uses !NEW_HOST!!c0!
 echo(
-echo   Give the profile a short name you will recognise, for example dev, test or prod.
+echo   Type a short name for the profile, for example dev, test or prod.
+:new_profile_name
 set "NEW_NAME="
 set /p "NEW_NAME=!c0!   Profile name (blank = back): "
 if not defined NEW_NAME goto :main
 set "NEW_NAME=!NEW_NAME:"=!"
 call :trim_var NEW_NAME
 if not defined NEW_NAME goto :main
+set "_typed=!NEW_NAME!"
 set "NEW_NAME=!NEW_NAME: =-!"
-set "NEW_NAME=!NEW_NAME:[=!"
-if not defined NEW_NAME goto :main
-set "NEW_NAME=!NEW_NAME:]=!"
-if not defined NEW_NAME goto :main
 call :bad_chars NEW_NAME ""
 if not errorlevel 1 (
-  echo   !cErr!Profile names may use letters, digits, - _ and . only, and not start with -.!c0!
-  call :pause_any
-  goto :new_profile
+  echo   !cErr!A profile name can have letters, digits, - _ and . only. It cannot start with -.!c0!
+  goto :new_profile_name
 )
 call :pf_find "!NEW_NAME!"
 if not errorlevel 1 (
-  echo(
-  echo   !cWarn!A profile called !NEW_NAME! already exists.!c0! Pick it with P on the front page, or use another name.
-  call :pause_any
-  goto :new_profile
+  echo   !cWarn!The profile !NEW_NAME! is already on this computer.!c0!
+  echo   !cDim!Type a different name. To use !NEW_NAME!, select it with P on the front page.!c0!
+  goto :new_profile_name
 )
+if not "!_typed!"=="!NEW_NAME!" echo   !cDim!A profile name cannot have spaces. BrickBat uses the name !NEW_NAME!.!c0!
 echo(
-echo   !cDim!Opening your browser for the sign-in...!c0!
+echo   !cDim!Your browser opens now. Sign in there. Then go back to this window.!c0!
 echo(
 databricks auth login --host "!NEW_HOST!" --profile "!NEW_NAME!"
 if errorlevel 1 (
   echo(
-  echo   !cErr!The login did not complete.!c0!
+  echo   !cErr!The login did not complete. Read the message above.!c0!
   call :pause_any
   set "NEED_CHECK=1"
   goto :main
@@ -292,7 +297,7 @@ call :screen "Log out"
 echo(
 echo   Profile !cHead!!DBX_PROFILE!!c0!  !cDim!!DBX_HOST!!c0!
 echo(
-echo   !cKey![Y]!c0! Log out - forget the saved browser login, keep the profile for next time
+echo   !cKey![Y]!c0! Log out. BrickBat removes the saved login and keeps the profile.
 echo   !cKey![D]!c0! Log out and delete the profile from your .databrickscfg
 echo   !cKey![B]!c0! Back
 echo(
@@ -306,14 +311,14 @@ echo(
 if "!DBX_RC!"=="0" goto :do_logout_ok
 call :show_err
 findstr /i /c:"unknown command" "%ERRF%" >nul 2>&1
-if not errorlevel 1 echo   !cWarn!Your Databricks CLI is too old for logout - update it from Info.!c0!
+if not errorlevel 1 echo   !cWarn!Your Databricks CLI is old. Log out works only with v0.297 or newer. Update it under Info.!c0!
 call :pause_any
 goto :main
 :do_logout_ok
 for /f "usebackq delims=" %%l in ("%OUTF%") do echo   !cDim!%%l!c0!
-echo   !cOk!Logged out of !DBX_PROFILE!.!c0!
+echo   !cOk!You are logged out of !DBX_PROFILE!.!c0!
 if defined _del (
-  echo   !cOk!The profile was removed from .databrickscfg.!c0!
+  echo   !cOk!BrickBat deleted the profile from .databrickscfg.!c0!
   set "DBX_PROFILE="
 )
 call :pause_any
@@ -325,10 +330,12 @@ cls
 echo(
 echo   !cBrand!█ BRICKBAT!c0!  !cDim!·!c0!  !cHead!Terminal for !DBX_PROFILE!!c0!
 echo(
-echo   Every databricks command in here uses profile !cHead!!DBX_PROFILE!!c0!  !cDim!!DBX_HOST!!c0!
+echo   All databricks commands in this window use the profile !cHead!!DBX_PROFILE!!c0!  !cDim!!DBX_HOST!!c0!
 echo   Type !cHead!exit!c0! to go back to BrickBat.
 echo(
-echo   !cDim!Try:  databricks current-user me     databricks clusters list     databricks secrets list-scopes!c0!
+echo   !cDim!Examples  databricks current-user me!c0!
+echo   !cDim!          databricks clusters list!c0!
+echo   !cDim!          databricks secrets list-scopes!c0!
 echo(
 set "_oldcp=!DATABRICKS_CONFIG_PROFILE!"
 set "_oldprompt=!PROMPT!"
@@ -354,9 +361,11 @@ echo   !cDim!Databricks CLI    !c0!!CLI_VER!
 echo   !cDim!Profiles file     !c0!!_cfg!
 echo   !cDim!Favourites        !c0!!FAV_FILE!
 echo   !cDim!SQL warehouses    !c0!!WH_FILE!
-echo   !cDim!Settings          !c0!SYNC_CLI_DEFAULT=!SYNC_CLI_DEFAULT!  LOOKUP_LIMIT=!LOOKUP_LIMIT!  HISTORY_LIMIT=!HISTORY_LIMIT!
+echo   !cDim!Settings          !c0!SYNC_CLI_DEFAULT=!SYNC_CLI_DEFAULT!
+echo   !cDim!                  !c0!LOOKUP_LIMIT=!LOOKUP_LIMIT!
+echo   !cDim!                  !c0!HISTORY_LIMIT=!HISTORY_LIMIT!
 echo   !cDim!                  !c0!ENV_WORDS=!ENV_WORDS!
-echo   !cDim!                  change them at the top of brickbat.bat!c0!
+echo   !cDim!                  To change the settings, edit the top of brickbat.bat.!c0!
 if not defined DBX_PROFILE goto :info_menu
 echo(
 echo   !cDim!databricks auth describe --profile !DBX_PROFILE!!c0!
@@ -374,8 +383,8 @@ goto :main
 echo(
 winget upgrade --id Databricks.DatabricksCLI -e
 echo(
-echo   !cDim!If a new version was installed, close this window and start BrickBat again.!c0!
-echo   !cDim!After a major upgrade you may have to log in once more per profile.!c0!
+echo   !cDim!If winget installed a new version, close this window. Then start BrickBat again.!c0!
+echo   !cDim!After a major upgrade, a profile can show Not logged in. To log in again, press L.!c0!
 call :pause_any
 goto :main
 
@@ -386,29 +395,29 @@ rem ============================================================================
 if "!DBX_KIND!"=="account" (
   call :screen "Secrets"
   echo(
-  echo   !cWarn!!DBX_PROFILE! is an account console profile.!c0! Secret scopes live in workspaces,
-  echo   so switch to a workspace profile first.
+  echo   !cWarn!!DBX_PROFILE! is an account console profile.!c0! Secret scopes are in workspaces.
+  echo   Switch to a workspace profile with P on the front page.
   call :pause_any
   goto :main
 )
 call :screen "Secrets"
 call :load_favs
 echo(
-echo   !cDim!Secrets live in scopes. Access is granted per scope and covers every secret in it.!c0!
+echo   !cDim!Secrets are in scopes. The access to a scope applies to all the secrets in it.!c0!
 echo(
 echo   !cKey![1]!c0! Show all scopes in !cHead!!DBX_PROFILE!!c0!
 echo   !cKey![2]!c0! Search scopes by name
-echo   !cKey![3]!c0! One scope in every environment - compare it, update a key or access
+echo   !cKey![3]!c0! One scope in every environment: compare it, change a secret or the access
 echo   !cKey![4]!c0! Create a new scope in !cHead!!DBX_PROFILE!!c0!
 if not "!FAV_N!"=="0" echo   !cKey![F]!c0! Open a favourite
 echo   !cKey![B]!c0! Back
 echo(
 echo   !cDim!FAVOURITES!c0!
-if "!FAV_N!"=="0" echo   !cDim!  None for !DBX_PROFILE! yet - open one of its scopes and press S.!c0!
+if "!FAV_N!"=="0" echo   !cDim!  There are no favourites for !DBX_PROFILE!. To add one, open a scope and press S.!c0!
 for /l %%i in (1,1,!FAV_N!) do call :print_fav_row %%i
 echo(
-echo   !cDim!Looking inside scopes for a key or someone's access costs one call per scope,!c0!
-echo   !cDim!so it is offered once a list is down to !LOOKUP_LIMIT! scopes or fewer.!c0!
+echo   !cDim!When a list has !LOOKUP_LIMIT! scopes or fewer, BrickBat shows more actions. With them, you can!c0!
+echo   !cDim!find secrets and access, and change many scopes at one time.!c0!
 echo(
 set "_mk=1234B"
 if not "!FAV_N!"=="0" set "_mk=1234FB"
@@ -437,7 +446,7 @@ rem ---- show all scopes of the active profile - one call ----------------------
 :show_all
 call :screen "Scopes in !DBX_PROFILE!"
 echo(
-echo   !cDim!Loading scopes...!c0!
+echo   !cDim!BrickBat reads the scopes.!c0!
 call :load_scopes "!DBX_PROFILE!"
 if errorlevel 1 (
   echo(
@@ -447,7 +456,7 @@ if errorlevel 1 (
 )
 if "!SC_N!"=="0" (
   echo(
-  echo   No scopes in this workspace, or you are not allowed to list them.
+  echo   This workspace has no scopes, or you do not have permission to see them.
   call :pause_any
   goto :secrets_menu
 )
@@ -467,25 +476,27 @@ rem ---- search scope names - one call per environment -------------------------
 call :screen "Search scopes by name"
 echo(
 set "Q_SEARCH="
-set /p "Q_SEARCH=!c0!   Scope name contains (blank = back): "
+set /p "Q_SEARCH=!c0!   Part of the scope name (blank = back): "
 if not defined Q_SEARCH goto :secrets_menu
 set "Q_SEARCH=!Q_SEARCH:"=!"
 call :trim_var Q_SEARCH
 if not defined Q_SEARCH goto :secrets_menu
 echo(
-echo   !cKey![C]!c0! Only !DBX_PROFILE!     !cKey![A]!c0! All logged-in environments     !cKey![B]!c0! Back
+echo   !cKey![C]!c0! Search in !DBX_PROFILE! only
+echo   !cKey![A]!c0! Search in all the environments where you are logged in
+echo   !cKey![B]!c0! Back
 echo(
 call :menu CAB
 if not defined MENU_KEY goto :secrets_menu
 if "!MENU_KEY!"=="B" goto :secrets_menu
 echo(
-echo   !cDim!Searching...!c0!
+echo   !cDim!BrickBat searches the scopes.!c0!
 call :load_profiles
 set "L_N=0"
 set "L_ONE="
 set "L_FILTER="
 set "L_HOME="
-set "L_TITLE=Scopes matching !Q_SEARCH!"
+set "L_TITLE=Scopes with !Q_SEARCH! in the name"
 if "!MENU_KEY!"=="A" goto :search_all
 set "L_ONE=!DBX_PROFILE!"
 call :pf_find "!DBX_PROFILE!"
@@ -497,7 +508,7 @@ for /l %%i in (1,1,!PF_N!) do call :list_add_env %%i
 :search_done
 if not "!L_N!"=="0" goto :search_found
 echo(
-echo   No scope names contain !Q_SEARCH!.
+echo   BrickBat did not find a scope with !Q_SEARCH! in the name.
 call :pause_any
 goto :secrets_menu
 :search_found
@@ -512,13 +523,13 @@ call :screen "!L_TITLE!"
 echo(
 call :list_visible
 if "!V_N!"=="0" (
-  echo   !cDim!No scope names in this list contain !L_FILTER!.!c0!
+  echo   !cDim!No scope in this list has !L_FILTER! in the name.!c0!
 ) else (
   call :list_print
 )
 echo(
 if defined L_FILTER (
-  echo   !cDim!Filter: !L_FILTER!  -  !V_N! of !L_N! scopes shown!c0!
+  echo   !cDim!Filter: !L_FILTER!   Shown: !V_N! of !L_N! scopes!c0!
 ) else (
   echo   !cDim!!L_N! scopes!c0!
 )
@@ -526,7 +537,7 @@ echo(
 if "!V_N!"=="0" goto :list_menu_empty
 if !V_N! leq !LOOKUP_LIMIT! goto :list_menu_small
 echo   !cKey![O]!c0! Open a scope     !cKey![F]!c0! Filter by name     !cKey![B]!c0! Back
-echo   !cDim!Filter down to !LOOKUP_LIMIT! scopes or fewer to look inside them or change several at once.!c0!
+echo   !cDim!To see more actions, filter the list to !LOOKUP_LIMIT! scopes or fewer.!c0!
 echo(
 call :menu OFB
 if "!MENU_KEY!"=="O" goto :list_open
@@ -534,11 +545,11 @@ if "!MENU_KEY!"=="F" goto :list_filter
 goto :secrets_menu
 :list_menu_small
 echo   !cKey![O]!c0! Open a scope     !cKey![F]!c0! Filter by name     !cKey![B]!c0! Back
-echo   !cKey![V]!c0! Show the keys and access of these !V_N! scopes
-echo   !cKey![U]!c0! Add or update a key in some or all of them
-echo   !cKey![G]!c0! Grant or change access in some or all of them
-echo   !cKey![K]!c0! Find a key in these !V_N! scopes
-echo   !cKey![P]!c0! Check someone's access on these !V_N! scopes
+echo   !cKey![V]!c0! Show the secrets and access of these !V_N! scopes
+echo   !cKey![U]!c0! Add or update a secret in some or all of these scopes
+echo   !cKey![G]!c0! Give or change access in some or all of these scopes
+echo   !cKey![K]!c0! Find a secret in these !V_N! scopes
+echo   !cKey![P]!c0! Find the access of a user, group or service principal in these !V_N! scopes
 echo(
 call :menu OFBVUGKP
 if "!MENU_KEY!"=="O" goto :list_open
@@ -566,7 +577,7 @@ goto :scope_page
 :list_filter
 echo(
 set "_in="
-set /p "_in=!c0!   Scope name contains (blank = show the whole list): "
+set /p "_in=!c0!   Part of the scope name (blank = show all the scopes): "
 if defined _in set "_in=!_in:"=!"
 call :trim_var _in
 set "L_FILTER=!_in!"
@@ -582,74 +593,116 @@ rem After a change. The scope in every environment is read again, so the change 
 if "!L_HOME!"=="compare" goto :compare_run
 goto :list_show
 
-rem ---- the keys and access of every scope shown - two calls each -----------------
+rem ---- the secrets and access of every scope shown - two calls each --------------
 :list_view
 if !V_N! gtr !LOOKUP_LIMIT! goto :list_show
 set "SP_FAV="
-call :screen "Keys and access of !V_N! scopes"
+call :screen "Secrets and access of !V_N! scopes"
 echo(
 for /f "usebackq delims=" %%n in ("%VISF%") do call :list_view_one %%n
 call :pause_any
 goto :list_show
 
 :list_view_one
-rem %1 = list entry number. Its environment, then its keys and access
+rem %1 = list entry number. Its environment, then its secrets and access. The L list stays
 call :list_get %~1
-set "_p=!SP!"
 set "_h="
 call :pf_find "!SP!"
 if defined _pf for %%i in (!_pf!) do set "_h=!PF_HOST_%%i!"
 echo   !cHead!!SP!!c0!  !cDim!!_h!!c0!
-call :compare_show "!SCOPE!"
+call :scope_head %~1 "!SCOPE!" "!SCOPE_TYPE!"
+call :load_secrets "!SP!" "!SCOPE!"
+call :scope_parts "!SP!" "!SCOPE!"
 exit /b 0
 
-rem ---- one key in the scopes picked - one call each to check, one to save -------
+rem ---- one secret in the scopes selected - one call each to read, one to save --
 :list_set
 if !V_N! gtr !LOOKUP_LIMIT! goto :list_home
 echo(
-echo   Adds or updates one key in the scopes you pick, for example the same scope in each environment.
-echo   !cDim!Key names may use letters, digits, - _ and . only.!c0!
-rem From the scope in every environment, a key can be picked by the number shown next to it
-set "_ask=Key"
-if "!L_HOME!"=="compare" if not "!CK_N!"=="0" set "_ask=Key number from the list, or a new key"
+echo   Add or update a secret in some or all of these scopes. Do these 3 steps:
+echo     1. Type the name of the secret.
+echo     2. Select the scopes.
+echo     3. Type or paste the value, or read it from a file.
+echo(
+echo   !cHead!Step 1 of 3: The secret!c0!
+rem On the scope in every environment, a number selects a secret from the list
+set "_byno="
+if "!L_HOME!"=="compare" if not "!CK_N!"=="0" set "_byno=1"
+set "_ask=Secret name"
+if defined _byno (
+  set "_ask=Secret number or new name"
+  echo   Type the number of a secret from the list. For a new secret, type its name.
+)
+echo   !cDim!A name can have letters, digits, - _ and . only.!c0!
+rem A wrong answer asks again. Only blank goes back. KEY_ENV = KEY has * for the environment word
+:list_set_key
 set "KEY="
+set "KEY_ENV="
 set /p "KEY=!c0!   !_ask! (blank = back): "
 if not defined KEY goto :list_home
 set "KEY=!KEY:"=!"
+call :trim_var KEY
 if not defined KEY goto :list_home
-set "KEY=!KEY: =!"
-if not defined KEY goto :list_home
+if not "!KEY: =!"=="!KEY!" (
+  echo   !cErr!A secret name cannot have spaces. Type one secret number or one name.!c0!
+  echo   !cErr!You select the scopes in step 2.!c0!
+  goto :list_set_key
+)
 call :bad_chars KEY ""
 if not errorlevel 1 (
-  echo   !cErr!Key names may use letters, digits, - _ and . only, and not start with -.!c0!
-  call :pause_any
-  goto :list_home
+  echo   !cErr!A secret name can have letters, digits, - _ and . only. It cannot start with -.!c0!
+  goto :list_set_key
 )
-if not "!L_HOME!"=="compare" goto :list_set_pick
+if not defined _byno goto :list_set_name
 call :is_index "!KEY!" !CK_N!
 if defined PICK (
   for %%i in (!PICK!) do set "KEY=!CK_NAME_%%i!"
-  goto :list_set_pick
+  call :has_star KEY
+  if not errorlevel 1 set "KEY_ENV=1"
+  goto :list_set_scopes
 )
-rem Only digits but no such number in the list: far more likely a slip than a new key named like that
+rem Only digits, but no such number in the list: more likely a wrong number than a new name
 call :only_digits KEY
-if errorlevel 1 goto :list_set_pick
-echo   !cWarn!There is no key number !KEY! in the list.!c0! Add a new key called !KEY!?
+if errorlevel 1 goto :list_set_name
+echo   !cWarn!The list has no secret number !KEY!.!c0! Add a new secret with the name !KEY!?
 call :confirm
-if not defined CONFIRMED goto :list_home
-:list_set_pick
-echo   !cDim!Key  !c0!!cHead!!KEY!!c0!
+if not defined CONFIRMED goto :list_set_key
+goto :list_set_scopes
+:list_set_name
+rem On the scope in every environment, a name with the environment word of a scope can
+rem change with the scope: token_dev in dev, token_qa in qa
+if not "!L_HOME!"=="compare" goto :list_set_scopes
+if not defined CMP_PAT goto :list_set_scopes
+call :key_env_word
+if not defined _kw goto :list_set_scopes
+echo(
+echo   !cHead!!KEY!!c0! has the environment word !cHead!!_kw!!c0!.
+echo   !cKey![Y]!c0! In each scope, change !_kw! to the environment word of that scope: !cHead!!_kp!!c0!
+echo   !cKey![N]!c0! Use !cHead!!KEY!!c0! in all the scopes
+echo(
+call :menu YN
+if "!MENU_KEY!"=="Y" (
+  set "KEY=!_kp!"
+  set "KEY_ENV=1"
+)
+:list_set_scopes
+echo(
+echo   !cHead!Step 2 of 3: The scopes for !KEY!!c0!
+if defined KEY_ENV echo   In each scope, * is the environment word of that scope.
 call :pick_scopes keys
 if errorlevel 1 goto :list_home
-call :screen "Add or update !KEY! in !T_N! scopes"
+call :screen "Add or update !KEY! in !T_NS!"
 echo(
-echo   !cDim!Checking which of them have !KEY! already - one call per scope.!c0!
+echo   !cDim!BrickBat reads the secret names in each scope. It makes one call for each scope.!c0!
+if defined KEY_ENV echo   !cDim!In each scope, * is the environment word of that scope.!c0!
 echo(
 for /l %%i in (1,1,!T_N!) do call :list_set_row %%i
-if defined _akv echo   !cDim!Left out - Azure Key Vault scopes get their secrets in the Key Vault:!_akv!!c0!
+if defined _akv call :akv_note
+if defined _noenv call :noenv_note
 echo(
-echo   !cKey![T]!c0! Type or paste a value for each scope - asked once per scope, hidden
-echo   !cKey![F]!c0! The same value for every scope, read from a file
+echo   !cHead!Step 3 of 3: The value!c0!
+echo   !cKey![T]!c0! Type or paste a value for each scope. BrickBat asks one time for each scope.
+echo   !cKey![F]!c0! Read one value from a file, for all the scopes.
 echo   !cKey![B]!c0! Back
 echo(
 call :menu TFB
@@ -666,101 +719,137 @@ if errorlevel 1 goto :list_home
 set "T_MODE=file"
 :list_set_go
 echo(
-echo   Add or update !cHead!!KEY!!c0! in these !T_N! scopes?
+echo   Add or update !cHead!!KEY!!c0! in !T_NS!?
 call :confirm
 if not defined CONFIRMED goto :list_home
 if "!T_MODE!"=="typed" (
   echo(
   call :typed_intro
-  echo   !cDim!It asks once for each scope, named just above its prompt.!c0!
+  echo   !cDim!BrickBat asks one time for each scope. The scope is above each prompt.!c0!
 )
 set "T_OK=0"
 set "T_FAIL="
 for /l %%i in (1,1,!T_N!) do call :list_set_one %%i
 echo(
+rem The name can have * for the environment word, so say "the secret"
 if "!T_OK!"=="!T_N!" (
-  echo   !cOk!Saved !KEY! in all !T_N! scopes.!c0!
+  echo   !cOk!BrickBat saved the secret in !T_NS!.!c0!
 ) else (
-  echo   !cWarn!Saved !KEY! in !T_OK! of !T_N! scopes. Not saved in:!T_FAIL!!c0!
+  if "!T_OK!"=="0" (
+    echo   !cErr!BrickBat did not save the secret.!c0!
+  ) else (
+    echo   !cWarn!BrickBat saved the secret in !T_OK! of !T_N! scopes.!c0!
+  )
+  echo   !cWarn!Not saved in:!T_FAIL!!c0!
 )
 if "!T_MODE!"=="typed" if not "!T_OK!"=="0" call :clear_clipboard
 call :pause_any
 goto :list_after
 
 :list_set_row
-rem %1 = target number. One call: does that scope have KEY already?
+rem %1 = target number. One call: is the secret in that scope now? -> T_KEY_%1 = the secret
+rem name in that scope. Secret names are not case-sensitive, so a secret there keeps its name
 call :list_get !T_E_%~1!
+set "_ew="
+if defined KEY_ENV for %%e in (!T_E_%~1!) do set "_ew=!L_ENV_%%e!"
+set "_tk=!KEY!"
+if defined _ew (
+  call :fill_pat "!KEY!" "!_ew!"
+  set "_tk=!_fp!"
+)
 call :load_secrets "!SP!" "!SCOPE!"
 if errorlevel 1 (
-  set "_st=!cWarn!could not check: !SE_ERR!!c0!"
+  set "_st=!cWarn!cannot read the secrets!c0!"
+  set "_st2=!SE_ERR!"
 ) else (
-  set "_st=!cOk!new key!c0!"
-  for /l %%k in (1,1,!SE_N!) do if /i "!SE_NAME_%%k!"=="!KEY!" set "_st=!cWarn!replaces the current value!c0!"
+  call :env_patterns "!_ew!"
+  set "_st=!cOk!new secret!c0!"
+  for /l %%k in (1,1,!SE_N!) do if /i "!SE_CK_%%k!"=="!KEY!" (
+    set "_tk=!SE_NAME_%%k!"
+    set "_st=!cWarn!replaces the value!c0!"
+  )
 )
+set "T_KEY_%~1=!_tk!"
+if not "!_tk!"=="!KEY!" set "_st=!_tk!: !_st!"
 call :plan_row %~1
 exit /b 0
 
 :list_set_one
-rem %1 = target number. Saves KEY there - one call
+rem %1 = target number. Saves the secret there with its name in that scope - one call
 call :list_get !T_E_%~1!
+set "_k0=!KEY!"
+set "KEY=!T_KEY_%~1!"
 echo(
-echo   !cHead!!SP!!c0!  !SCOPE!  !cDim!%~1 of !T_N!!c0!
+echo   !cHead!!SP!!c0!  !SCOPE!  !KEY!  !cDim!%~1 of !T_N!!c0!
 if "!T_MODE!"=="file" (
   set "_rc=0"
   databricks secrets put-secret "!SCOPE!" "!KEY!" -p "!SP!" --log-level error < "!VFILE!" || set "_rc=1"
 ) else (
   call :put_typed
 )
+set "KEY=!_k0!"
 if "!_rc!"=="0" (
   set /a T_OK+=1
   echo   !cOk!Saved.!c0!
 ) else (
   set "T_FAIL=!T_FAIL! !SP!:!SCOPE!"
-  echo   !cErr!Not saved - see the message above.!c0!
+  echo   !cErr!Not saved. Read the message above.!c0!
 )
 exit /b 0
 
-rem ---- one principal's access in the scopes picked - one call each to read -------
+rem ---- one access level in the scopes selected - one call each to read ---------
 :list_grant
 if !V_N! gtr !LOOKUP_LIMIT! goto :list_home
 echo(
-echo   Gives one principal the same access in the scopes you pick. A user e-mail, a group name
-echo   or a service principal's application ID.
-echo   !cDim!users means everyone in the workspace. Existing access for the same principal is replaced.!c0!
+echo   Give the same access in some or all of these scopes. Do these 3 steps:
+echo     1. Type who gets access.
+echo     2. Select the access level.
+echo     3. Select the scopes.
+echo   If they have access in a scope now, BrickBat replaces it.
+echo(
+echo   !cHead!Step 1 of 3: Who gets access!c0!
+echo   Type the e-mail of a user, the name of a group, or the application ID of a service principal.
+echo   !cDim!To give access to all the users in the workspace, type users.!c0!
+rem A wrong answer asks again. Only blank goes back
+:list_grant_who
 set "PRIN="
-set /p "PRIN=!c0!   Principal (blank = back): "
+set /p "PRIN=!c0!   Who gets access (blank = back): "
 if not defined PRIN goto :list_home
 set "PRIN=!PRIN:"=!"
 call :trim_var PRIN
 if not defined PRIN goto :list_home
+rem Only digits: more likely a scope number than the name of a group
+call :only_digits PRIN
+if not errorlevel 1 (
+  echo   !cWarn!!PRIN! is a number.!c0! Give access to a group with the name !PRIN!?
+  call :confirm
+  if not defined CONFIRMED goto :list_grant_who
+)
 echo(
-echo   !cKey![R]!c0! READ     read secrets and list the keys
-echo   !cKey![W]!c0! WRITE    READ, plus add, update and delete secrets
-echo   !cKey![M]!c0! MANAGE   WRITE, plus change who has access
-echo   !cKey![B]!c0! Back
-echo(
-call :menu RWMB
-set "PERM="
-if "!MENU_KEY!"=="R" set "PERM=READ"
-if "!MENU_KEY!"=="W" set "PERM=WRITE"
-if "!MENU_KEY!"=="M" set "PERM=MANAGE"
+echo   !cHead!Step 2 of 3: The access level for !PRIN!!c0!
+call :perm_menu
 if not defined PERM goto :list_home
+echo(
+echo   !cHead!Step 3 of 3: The scopes for !PRIN!!c0!
 call :pick_scopes access
 if errorlevel 1 goto :list_home
-call :screen "Grant !PERM! in !T_N! scopes"
+call :screen "Give !PERM! access in !T_NS!"
 echo(
-echo   !cDim!Principal  !c0!!cHead!!PRIN!!c0!
-echo   !cDim!Reading the access on each of them - one call per scope, and it needs MANAGE.!c0!
+echo   !cDim!Who gets access  !c0!!cHead!!PRIN!!c0!
+echo   !cDim!BrickBat reads the access in each scope. It makes one call for each scope.!c0!
+echo   !cDim!To read or change the access in a scope, you must have MANAGE in that scope.!c0!
 echo(
 set "T_GO=0"
 for /l %%i in (1,1,!T_N!) do call :list_grant_row %%i
 echo(
 if "!T_GO!"=="0" (
-  echo   Nothing to change.
+  echo   There is nothing to change.
   call :pause_any
   goto :list_home
 )
-echo   Give !cHead!!PRIN!!c0! !PERM! in the !T_GO! scopes that change?
+set "T_GS=!T_GO! scopes"
+if "!T_GO!"=="1" set "T_GS=1 scope"
+echo   Give !cHead!!PRIN!!c0! !PERM! access in !T_GS!?
 call :confirm
 if not defined CONFIRMED goto :list_home
 set "T_OK=0"
@@ -769,11 +858,15 @@ set "T_LOST="
 for /l %%i in (1,1,!T_N!) do if defined T_DO_%%i call :list_grant_one %%i
 echo(
 if "!T_OK!"=="!T_GO!" (
-  echo   !cOk!!PRIN! now has !PERM! in all !T_GO! scopes.!c0!
+  echo   !cOk!BrickBat gave !PRIN! !PERM! access in !T_GS!.!c0!
 ) else (
-  echo   !cWarn!!PRIN! now has !PERM! in !T_OK! of !T_GO! scopes.!c0!
+  if "!T_OK!"=="0" (
+    echo   !cErr!BrickBat did not give the access.!c0!
+  ) else (
+    echo   !cWarn!BrickBat gave !PRIN! !PERM! access in !T_OK! of !T_GO! scopes.!c0!
+  )
   if defined T_FAIL echo   !cWarn!Not changed in:!T_FAIL!!c0!
-  if defined T_LOST echo   !cErr!Old access removed, but !PERM! not set in:!T_LOST!!c0!
+  if defined T_LOST echo   !cErr!BrickBat removed the old access, but did not give !PERM! access in:!T_LOST!!c0!
 )
 call :pause_any
 goto :list_after
@@ -784,23 +877,23 @@ set "T_DO_%~1="
 call :list_get !T_E_%~1!
 call :load_acls "!SP!" "!SCOPE!"
 if errorlevel 1 (
-  set "_st=!cWarn!skipped - its access can't be read: !AC_ERR!!c0!"
+  set "_st=!cWarn!cannot read, no change!c0!"
+  set "_st2=!AC_ERR!"
   call :plan_row %~1
   exit /b 0
 )
 call :acl_state
 set "T_CUR_%~1=!_cur!"
 if /i "!_cur!"=="!PERM!" (
-  set "_st=!cDim!skipped - has !PERM! already!c0!"
+  set "_st=!cDim!has !PERM! now, no change!c0!"
   call :plan_row %~1
   exit /b 0
 )
 set "T_DO_%~1=1"
 set /a T_GO+=1
-if defined _cur (set "_st=!cWarn!!_cur! now, becomes !PERM!!c0!") else set "_st=!cOk!new!c0!"
+if defined _cur (set "_st=!cWarn!replaces !_cur! with !PERM!!c0!") else set "_st=!cOk!new access!c0!"
 call :plan_row %~1
-if "!_cur!"=="MANAGE" if not "!PERM!"=="MANAGE" if "!_mg!"=="1" echo   !cWarn!        The only MANAGE entry there - afterwards only a workspace admin can change its access.!c0!
-if /i "!PRIN!"=="!DBX_USER!" if not "!PERM!"=="MANAGE" echo   !cWarn!        That is your login in !DBX_PROFILE! - with !PERM! you may no longer manage access there.!c0!
+call :acl_warn "     "
 exit /b 0
 
 :list_grant_one
@@ -812,21 +905,50 @@ echo   !cHead!!SP!!c0!  !SCOPE!
 call :acl_apply
 if "!DBX_RC!"=="0" (
   set /a T_OK+=1
-  echo   !cOk!Done.!c0!
+  echo   !cOk!BrickBat gave the access.!c0!
 ) else (
   call :show_err
   if defined ACL_LOST (set "T_LOST=!T_LOST! !SP!:!SCOPE!") else set "T_FAIL=!T_FAIL! !SP!:!SCOPE!"
 )
 exit /b 0
 
+:perm_menu
+rem Asks for the access level -> PERM = READ, WRITE or MANAGE. Empty PERM = back
+echo   !cKey![R]!c0! READ     Read the secrets and list their names
+echo   !cKey![W]!c0! WRITE    READ, and add, update and delete secrets
+echo   !cKey![M]!c0! MANAGE   WRITE, and change who has access
+echo   !cKey![B]!c0! Back
+echo(
+call :menu RWMB
+set "PERM="
+if "!MENU_KEY!"=="R" set "PERM=READ"
+if "!MENU_KEY!"=="W" set "PERM=WRITE"
+if "!MENU_KEY!"=="M" set "PERM=MANAGE"
+exit /b 0
+
 :pick_scopes
-rem %1 = keys leaves out Azure Key Vault scopes, whose secrets live in the Key Vault.
-rem Asks for numbers from the list shown -> T_N and T_E_i, the entry numbers. errorlevel 1 = back
+rem %1 = keys leaves out Azure Key Vault scopes, whose secrets are in the Key Vault.
+rem Asks for numbers from the list shown -> T_N and T_E_i, the entry numbers, and T_NS, the
+rem count as text: 1 scope or 3 scopes. errorlevel 1 = back
 set "_vis= "
-for /f "usebackq delims=" %%n in ("%VISF%") do set "_vis=!_vis!%%n "
+set "_ex="
+set "_exn=0"
+for /f "usebackq delims=" %%n in ("%VISF%") do (
+  set "_vis=!_vis!%%n "
+  if !_exn! lss 2 set "_ex=!_ex! %%n"
+  set /a _exn+=1
+)
+rem On the scope in every environment, the list is far above. Show it again - no CLI calls
+if "!L_HOME!"=="compare" (
+  echo(
+  call :list_print
+  echo(
+)
+echo   Type the numbers of the scopes, with a space between them. For example:!_ex!
+echo   Type A for all the scopes.
 :pick_scopes_ask
 set "_in="
-set /p "_in=!c0!   Scope numbers from the list, separated by spaces (A = all, blank = back): "
+set /p "_in=!c0!   Scope numbers (blank = back): "
 if not defined _in exit /b 1
 set "_in=!_in:"=!"
 call :trim_var _in
@@ -835,23 +957,38 @@ if /i "!_in!"=="A" set "_in=!_vis!"
 rem Only digits, spaces and commas - a for loop would read * and ? as file patterns. The space
 rem must be the last character of the options, and eol is a delimiter so no line is skipped
 for /f "eol=, delims=0123456789, " %%x in ("!_in!") do (
-  echo   !cErr!Type numbers from the list, like 3 6 8, or A for all.!c0!
+  echo   !cErr!Type only scope numbers from the list, or A for all.!c0!
   goto :pick_scopes_ask
 )
 set "T_N=0"
 set "_bad="
 set "_akv="
+set "_noenv="
 for %%t in (!_in!) do (
   if "!_vis: %%t =!"=="!_vis!" (set "_bad=!_bad! %%t") else call :pick_scopes_add %%t %1
 )
 if defined _bad (
-  echo   !cErr!Not in the list:!_bad!!c0!
+  echo   !cErr!These numbers are not in the list:!_bad!!c0!
   goto :pick_scopes_ask
 )
 if "!T_N!"=="0" (
-  if defined _akv echo   !cDim!Left out - Azure Key Vault scopes get their secrets in the Key Vault:!_akv!!c0!
+  if defined _akv call :akv_note
+  if defined _noenv call :noenv_note
   goto :pick_scopes_ask
 )
+set "T_NS=!T_N! scopes"
+if "!T_N!"=="1" set "T_NS=1 scope"
+exit /b 0
+
+:akv_note
+rem _akv = the Azure Key Vault scopes that pick_scopes left out
+echo   !cDim!Azure Key Vault scopes, not changed:!_akv!!c0!
+echo   !cDim!Add the secrets of these scopes in Azure Key Vault.!c0!
+exit /b 0
+
+:noenv_note
+rem _noenv = the scopes that pick_scopes left out, because their names have no environment word
+echo   !cDim!Scopes without an environment word, not changed:!_noenv!!c0!
 exit /b 0
 
 :pick_scopes_add
@@ -861,47 +998,56 @@ if "%~2"=="keys" if /i "!L_TYPE_%~1!"=="AZURE_KEYVAULT" (
   set "_akv=!_akv! %~1"
   exit /b 0
 )
+rem A secret name with * needs the environment word of the scope
+if "%~2"=="keys" if defined KEY_ENV if not defined L_ENV_%~1 (
+  set "_noenv=!_noenv! %~1"
+  exit /b 0
+)
 set /a T_N+=1
 set "T_E_!T_N!=%~1"
 exit /b 0
 
 :plan_row
-rem %1 = target number, after list_get. Its list number, environment, scope and _st
+rem %1 = target number, after list_get. Its list number, environment, scope and _st. _st2 =
+rem a second line, for example an error. plan_row clears _st2
 set "_num=    !T_E_%~1!"
 set "_pp=!SP!"
 call :pad _pp 14
 set "_nm=!SCOPE!"
 call :pad _nm 44
 echo  !cKey!!_num:~-4!!c0!  !_pp! !_nm! !_st!
+if defined _st2 echo        !cWarn!!_st2!!c0!
+set "_st2="
 exit /b 0
 
 rem ---- look inside the scopes shown - one call each, never above the limit -----
 :lookup_key
 echo(
-echo   !cDim!Lists the keys in each of the !V_N! scopes shown - one call per scope.!c0!
+echo   !cDim!BrickBat reads the secret names in the !V_N! scopes. It makes one call for each scope.!c0!
 set "Q_SEARCH="
-set /p "Q_SEARCH=!c0!   Part of the key name (blank = back): "
+set /p "Q_SEARCH=!c0!   Part of the secret name (blank = back): "
 if not defined Q_SEARCH goto :list_show
 set "Q_SEARCH=!Q_SEARCH:"=!"
 call :trim_var Q_SEARCH
 if not defined Q_SEARCH goto :list_show
 set "LK_MODE=key"
-set "M_WHAT=secret keys containing !Q_SEARCH!"
+set "M_WHAT=Secrets with !Q_SEARCH! in the name"
 goto :lookup_run
 
 :lookup_access
 echo(
-echo   A user e-mail, a group name or a service principal's application ID.
-echo   !cDim!Lists the access on each of the !V_N! scopes shown - one call per scope. Only direct!c0!
-echo   !cDim!entries are found, not access through a group, and it needs MANAGE on the scope.!c0!
+echo   Type the e-mail of a user, the name of a group, or the application ID of a service principal.
+echo   !cDim!BrickBat reads the access of the !V_N! scopes. It makes one call for each scope.!c0!
+echo   !cDim!BrickBat finds only direct entries, not the access that comes from a group.!c0!
+echo   !cDim!To read the access of a scope, you must have MANAGE in it.!c0!
 set "Q_PRIN="
-set /p "Q_PRIN=!c0!   Principal (blank = back): "
+set /p "Q_PRIN=!c0!   User, group or service principal (blank = back): "
 if not defined Q_PRIN goto :list_show
 set "Q_PRIN=!Q_PRIN:"=!"
 call :trim_var Q_PRIN
 if not defined Q_PRIN goto :list_show
 set "LK_MODE=acl"
-set "M_WHAT=access entries for !Q_PRIN!"
+set "M_WHAT=Access of !Q_PRIN!"
 goto :lookup_run
 
 :lookup_run
@@ -911,7 +1057,7 @@ set "LK_DENIED=0"
 set "LK_FAILED=0"
 set "_done=0"
 echo(
-if not defined ESC <nul set /p "=   Checking !V_N! scopes "
+if not defined ESC <nul set /p "=   BrickBat reads !V_N! scopes "
 for /f "usebackq delims=" %%n in ("%VISF%") do call :lookup_one %%n
 if defined ESC (
   echo(
@@ -920,17 +1066,17 @@ if defined ESC (
 )
 set "M_NOTE="
 set "M_NOTE2="
-set "_why=you cannot read them"
-if "!LK_MODE!"=="acl" set "_why=you do not have MANAGE on them"
-if not "!LK_DENIED!"=="0" set "M_NOTE=Scopes skipped because !_why!: !LK_DENIED!"
-if not "!LK_FAILED!"=="0" set "M_NOTE2=Scopes where the call failed - check your connection and try again: !LK_FAILED!"
+set "_why=You do not have permission to read them."
+if "!LK_MODE!"=="acl" set "_why=You do not have MANAGE in them."
+if not "!LK_DENIED!"=="0" set "M_NOTE=Scopes not read: !LK_DENIED!. !_why!"
+if not "!LK_FAILED!"=="0" set "M_NOTE2=Scopes not read: !LK_FAILED!. The call did not work. Check your connection, then search again."
 goto :find_results
 
 rem ---- one scope: secrets, access and actions ----------------------------------
 :scope_page
 call :sp_screen
 echo(
-echo   !cDim!Loading secrets and access for !SCOPE! in !SP!...!c0!
+echo   !cDim!BrickBat reads the secrets and the access of !SCOPE! in !SP!.!c0!
 call :load_secrets "!SP!" "!SCOPE!"
 call :load_acls "!SP!" "!SCOPE!"
 :scope_page_show
@@ -939,7 +1085,7 @@ set "SP_FAV="
 call :is_fav "!SP_HOST!" "!SCOPE!"
 if not errorlevel 1 set "SP_FAV=1"
 set "_ty=Databricks"
-if /i "!SCOPE_TYPE!"=="AZURE_KEYVAULT" set "_ty=Azure Key Vault - its secrets are managed in the Key Vault"
+if /i "!SCOPE_TYPE!"=="AZURE_KEYVAULT" set "_ty=Azure Key Vault. The secrets are in the Key Vault."
 set "_favtag="
 if defined SP_FAV set "_favtag=  !cWarn!favourite!c0!"
 set "_fl=Save as favourite"
@@ -950,16 +1096,16 @@ echo   !cDim!Scope        !c0!!cHead!!SCOPE!!c0!!_favtag!
 echo   !cDim!Backend      !c0!!_ty!
 echo   !cDim!Environment  !c0!!SP!  !cDim!!SP_HOST!!c0!
 echo(
-echo   !cHead!SECRETS!c0!  !cDim!keys only, values are never shown!c0!
+echo   !cHead!SECRETS!c0!  !cDim!names only. BrickBat does not show the values.!c0!
 call :print_secrets
 echo(
-echo   !cHead!ACCESS!c0!  !cDim!applies to every secret in this scope!c0!
+echo   !cHead!ACCESS!c0!  !cDim!for all the secrets in this scope!c0!
 call :print_acls
 echo(
 echo   !cKey![A]!c0! Add or update a secret     !cKey![D]!c0! Delete a secret
-echo   !cKey![G]!c0! Grant or change access     !cKey![X]!c0! Remove access
+echo   !cKey![G]!c0! Give or change access      !cKey![X]!c0! Remove access
 echo   !cKey![S]!c0! !_fl!!cKey![E]!c0! This scope in every environment
-echo   !cKey![Z]!c0! Delete this scope          !cKey![R]!c0! Reload        !cKey![B]!c0! Back
+echo   !cKey![Z]!c0! Delete this scope          !cKey![R]!c0! Read again    !cKey![B]!c0! Back
 echo(
 call :menu ADGXSEZRB
 if "!MENU_KEY!"=="A" goto :secret_put
@@ -1010,53 +1156,60 @@ rem ---- add or update a secret ------------------------------------------------
 echo(
 if /i "!SCOPE_TYPE!"=="AZURE_KEYVAULT" (
   echo   !cWarn!This scope reads its secrets from Azure Key Vault.!c0!
-  echo   Add or change them in the Key Vault in the Azure portal - Databricks cannot write to it.
+  echo   Databricks cannot write to the Key Vault. Add or change the secrets in the Azure portal.
   call :pause_any
   goto :scope_page_show
 )
 if "!SE_N!"=="0" (
-  echo   Key names may use letters, digits, - _ and . only. An existing key gets a new value.
-  set "_ask=Key"
+  echo   Type the name of the secret.
+  set "_ask=Secret name"
 ) else (
-  echo   Type a secret's number to give it a new value, or a new key name to add one.
-  echo   !cDim!Key names may use letters, digits, - _ and . only.!c0!
-  set "_ask=Secret number or new key"
+  echo   Type the number of a secret. For a new secret, type its name.
+  set "_ask=Secret number or new name"
 )
+echo   !cDim!A name can have letters, digits, - _ and . only.!c0!
+:secret_put_key
 set "KEY="
 set /p "KEY=!c0!   !_ask! (blank = back): "
 if not defined KEY goto :scope_page_show
 set "KEY=!KEY:"=!"
+call :trim_var KEY
 if not defined KEY goto :scope_page_show
-set "KEY=!KEY: =!"
-if not defined KEY goto :scope_page_show
+if not "!KEY: =!"=="!KEY!" (
+  echo   !cErr!A secret name cannot have spaces.!c0!
+  goto :secret_put_key
+)
 call :bad_chars KEY ""
 if not errorlevel 1 (
-  echo   !cErr!Key names may use letters, digits, - _ and . only, and not start with -.!c0!
-  call :pause_any
-  goto :scope_page_show
+  echo   !cErr!A secret name can have letters, digits, - _ and . only. It cannot start with -.!c0!
+  goto :secret_put_key
 )
-rem A number from the SECRETS list picks that secret
+rem A number from the SECRETS list selects that secret
 set "PICK="
 for /l %%i in (1,1,!SE_N!) do if "!KEY!"=="%%i" set "PICK=%%i"
 if defined PICK for %%i in (!PICK!) do set "KEY=!SE_NAME_%%i!"
+rem A name in the list with other capital letters is that secret
 set "_exists="
-for /l %%i in (1,1,!SE_N!) do if /i "!SE_NAME_%%i!"=="!KEY!" set "_exists=1"
+for /l %%i in (1,1,!SE_N!) do if /i "!SE_NAME_%%i!"=="!KEY!" set "_exists=%%i"
 if defined _exists (
-  echo   !cWarn!!KEY! already exists in !SP! - its value will be replaced.!c0!
+  for %%i in (!_exists!) do set "KEY=!SE_NAME_%%i!"
+  echo   !cWarn!BrickBat replaces the value of !KEY!.!c0!
   goto :secret_put_how
 )
-rem Only digits but no such number in the list: far more likely a slip than a new key named like that
+rem Only digits, and the list has no secret with that number: ask, because a wrong number is
+rem more frequent than a new secret with a number as its name
+if "!SE_N!"=="0" goto :secret_put_new
 call :only_digits KEY
 if errorlevel 1 goto :secret_put_new
-echo   !cWarn!There is no secret number !KEY! here.!c0! Add a new key called !KEY!?
+echo   !cWarn!The list has no secret number !KEY!.!c0! Add a new secret with the name !KEY!?
 call :confirm
-if not defined CONFIRMED goto :scope_page_show
+if not defined CONFIRMED goto :secret_put_key
 :secret_put_new
-if not defined SE_ERR echo   !cOk!!KEY! is a new key in !SP!.!c0!
+if not defined SE_ERR echo   !cOk!!KEY! is a new secret in this scope.!c0!
 :secret_put_how
 echo(
-echo   !cKey![T]!c0! Type or paste the value - hidden, one line only
-echo   !cKey![F]!c0! Read the value from a file - for multi-line values like JSON keys or certificates
+echo   !cKey![T]!c0! Type or paste the value. One line only.
+echo   !cKey![F]!c0! Read the value from a file. Use this for a value with line breaks.
 echo   !cKey![B]!c0! Back
 echo(
 call :menu TFB
@@ -1069,7 +1222,7 @@ echo(
 call :typed_intro
 echo(
 call :put_typed
-if "!_rc!"=="0" call :clear_clipboard
+set "PUT_CLIP=1"
 goto :secret_put_done
 
 :secret_put_file
@@ -1078,15 +1231,18 @@ call :ask_value_file
 if errorlevel 1 goto :scope_page_show
 rem || also catches a file that can't be opened, where cmd skips the command and keeps ERRORLEVEL
 set "_rc=0"
+set "PUT_CLIP="
 databricks secrets put-secret "!SCOPE!" "!KEY!" -p "!SP!" --log-level error < "!VFILE!" || set "_rc=1"
 
 :secret_put_done
 echo(
 if "!_rc!"=="0" (
-  echo   !cOk!Saved !KEY! in !SCOPE! in !SP!.!c0!
+  echo   !cOk!BrickBat saved !KEY! in !SCOPE! in !SP!.!c0!
 ) else (
-  echo   !cErr!The secret was not saved - see the message above.!c0!
+  echo   !cErr!BrickBat did not save the secret. Read the message above.!c0!
 )
+rem A typed value was likely pasted: empty the clipboard after the result, as for many scopes
+if "!_rc!"=="0" if defined PUT_CLIP call :clear_clipboard
 call :pause_any
 goto :scope_page
 
@@ -1094,95 +1250,101 @@ rem ---- delete a secret -------------------------------------------------------
 :secret_delete
 echo(
 if /i "!SCOPE_TYPE!"=="AZURE_KEYVAULT" (
-  echo   !cWarn!This scope reads its secrets from Azure Key Vault - delete them in the Key Vault.!c0!
+  echo   !cWarn!This scope reads its secrets from Azure Key Vault.!c0!
+  echo   Databricks cannot delete these secrets. Delete them in the Azure portal.
+  call :pause_any
+  goto :scope_page_show
+)
+if defined SE_ERR (
+  echo   !cWarn!BrickBat cannot read the secrets in this scope. Press R to read again.!c0!
   call :pause_any
   goto :scope_page_show
 )
 if not "!SE_N!"=="0" goto :secret_delete_pick
-echo   There are no secrets to delete.
+echo   This scope has no secrets to delete.
 call :pause_any
 goto :scope_page_show
 :secret_delete_pick
-call :pick_number !SE_N! "   Number of the secret to delete (blank = back): "
+call :pick_number !SE_N! "   Secret number to delete (blank = back): "
 if not defined PICK goto :scope_page_show
 for %%i in (!PICK!) do set "KEY=!SE_NAME_%%i!"
 echo(
-echo   Delete !cHead!!KEY!!c0! from !SCOPE! in !SP!? Jobs and notebooks that read it will fail.
+echo   !cWarn!Jobs and notebooks that read !KEY! fail after you delete it.!c0!
+echo   Delete !cHead!!KEY!!c0! from !SCOPE! in !SP!?
 call :confirm
 if not defined CONFIRMED goto :scope_page_show
 call :dbx secrets delete-secret "!SCOPE!" "!KEY!" -p "!SP!"
-set "MSG=Deleted !KEY!."
+set "MSG=BrickBat deleted !KEY!."
 call :report
 goto :scope_page
 
-rem ---- grant or change access ---------------------------------------------------
+rem ---- give or change access ---------------------------------------------------
 :acl_put
 echo(
 if defined AC_ERR (
-  echo   !cWarn!The access list could not be read, so a change here is not safe. You need MANAGE, or press R to reload.!c0!
+  echo   !cWarn!BrickBat cannot read the access in this scope.!c0!
+  echo   To read or change the access, you must have MANAGE in this scope. Press R to read again.
   call :pause_any
   goto :scope_page_show
 )
 if "!AC_N!"=="0" (
-  echo   Who should get access? A user e-mail, a group name or a service principal's application ID.
-  set "_ask=Principal"
+  set "_ask=Who gets access"
 ) else (
-  echo   Type an entry's number to change its access, or who should get access: a user e-mail,
-  echo   a group name or a service principal's application ID.
-  set "_ask=Entry number or principal"
+  echo   To change the access level of an entry, type its number. For new access:
+  set "_ask=Entry number, or who gets access"
 )
-echo   !cDim!users means everyone in the workspace. Existing access for the same principal is replaced.!c0!
+echo   Type the e-mail of a user, the name of a group, or the application ID of a service principal.
+echo   !cDim!To give access to all the users in the workspace, type users.!c0!
+:acl_put_who
 set "PRIN="
 set /p "PRIN=!c0!   !_ask! (blank = back): "
 if not defined PRIN goto :scope_page_show
 set "PRIN=!PRIN:"=!"
 call :trim_var PRIN
 if not defined PRIN goto :scope_page_show
-rem A number from the ACCESS list picks that entry. Compared here, not passed to a call,
-rem so ! ^ % in a typed name stay as typed
+rem A number from the ACCESS list selects that entry. PRIN is compared here, not sent to a
+rem call, so ! ^ % in a typed name stay as typed
 set "PICK="
 for /l %%i in (1,1,!AC_N!) do if "!PRIN!"=="%%i" set "PICK=%%i"
 if defined PICK (
-  for %%i in (!PICK!) do (
-    set "PRIN=!AC_PRIN_%%i!"
-    echo   !cHead!!AC_PRIN_%%i!!c0!  !cDim!has !AC_PERM_%%i! now!c0!
-  )
+  for %%i in (!PICK!) do set "PRIN=!AC_PRIN_%%i!"
   goto :acl_put_perm
 )
-rem Only digits but no such number in the list: far more likely a slip than a principal named like that
+rem Only digits, and the list has no entry with that number: ask, because a wrong number is
+rem more frequent than a group with a number as its name
 call :only_digits PRIN
 if errorlevel 1 goto :acl_put_perm
-echo   !cWarn!There is no access entry number !PRIN! here.!c0! Give access to a principal called !PRIN!?
+if "!AC_N!"=="0" (
+  echo   !cWarn!!PRIN! is a number.!c0!
+) else (
+  echo   !cWarn!The list has no entry number !PRIN!.!c0!
+)
+echo   Give access to a group with the name !PRIN!?
 call :confirm
-if not defined CONFIRMED goto :scope_page_show
+if not defined CONFIRMED goto :acl_put_who
 :acl_put_perm
-echo(
-echo   !cKey![R]!c0! READ     read secrets and list the keys
-echo   !cKey![W]!c0! WRITE    READ, plus add, update and delete secrets
-echo   !cKey![M]!c0! MANAGE   WRITE, plus change who has access
-echo   !cKey![B]!c0! Back
-echo(
-call :menu RWMB
-set "PERM="
-if "!MENU_KEY!"=="R" set "PERM=READ"
-if "!MENU_KEY!"=="W" set "PERM=WRITE"
-if "!MENU_KEY!"=="M" set "PERM=MANAGE"
-if not defined PERM goto :scope_page_show
 call :acl_state
 echo(
+if defined _cur (
+  echo   !cHead!!PRIN!!c0! has !_cur! now. Select the new access level.
+) else (
+  echo   Select the access level for !cHead!!PRIN!!c0!.
+)
+call :perm_menu
+if not defined PERM goto :scope_page_show
+echo(
 if /i "!_cur!"=="!PERM!" (
-  echo   !cDim!!PRIN! already has !PERM! - nothing to change.!c0!
+  echo   !PRIN! has !PERM! now. There is nothing to change.
   call :pause_any
   goto :scope_page_show
 )
-if defined _cur echo   !cDim!!PRIN! has !_cur! now - it is replaced.!c0!
-if "!_cur!"=="MANAGE" if not "!PERM!"=="MANAGE" if "!_mg!"=="1" echo   !cWarn!This is the only MANAGE entry - afterwards only a workspace admin can change access here.!c0!
-if /i "!PRIN!"=="!DBX_USER!" if not "!PERM!"=="MANAGE" echo   !cWarn!That is you - with !PERM! you can no longer manage access on this scope.!c0!
-echo   Give !cHead!!PRIN!!c0! !PERM! on !SCOPE! in !SP!?
+if defined _cur echo   !cWarn!!PRIN! has !_cur! now. BrickBat replaces it with !PERM!.!c0!
+call :acl_warn ""
+echo   Give !cHead!!PRIN!!c0! !PERM! access in !SCOPE!?
 call :confirm
 if not defined CONFIRMED goto :scope_page_show
 call :acl_apply
-set "MSG=!PRIN! now has !PERM! on !SCOPE!."
+set "MSG=BrickBat gave !PRIN! !PERM! access in !SCOPE!."
 call :report
 goto :scope_page
 
@@ -1190,16 +1352,17 @@ rem ---- remove access ---------------------------------------------------------
 :acl_delete
 echo(
 if defined AC_ERR (
-  echo   !cWarn!You need MANAGE on this scope to change its access.!c0!
+  echo   !cWarn!BrickBat cannot read the access in this scope.!c0!
+  echo   To read or change the access, you must have MANAGE in this scope. Press R to read again.
   call :pause_any
   goto :scope_page_show
 )
 if not "!AC_N!"=="0" goto :acl_delete_pick
-echo   There are no access entries to remove.
+echo   This scope has no access entries to remove.
 call :pause_any
 goto :scope_page_show
 :acl_delete_pick
-call :pick_number !AC_N! "   Number of the access entry to remove (blank = back): "
+call :pick_number !AC_N! "   Entry number to remove (blank = back): "
 if not defined PICK goto :scope_page_show
 for %%i in (!PICK!) do (
   set "PRIN=!AC_PRIN_%%i!"
@@ -1208,31 +1371,43 @@ for %%i in (!PICK!) do (
 set "_mg=0"
 for /l %%i in (1,1,!AC_N!) do if "!AC_PERM_%%i!"=="MANAGE" set /a _mg+=1
 echo(
-if "!PERM!"=="MANAGE" if "!_mg!"=="1" echo   !cWarn!This is the only MANAGE entry - afterwards only a workspace admin can change access here.!c0!
-if /i "!PRIN!"=="!DBX_USER!" echo   !cWarn!That is your own entry - you may lose access to this scope.!c0!
-echo   Remove !PERM! for !cHead!!PRIN!!c0! on !SCOPE! in !SP!?
+if "!PERM!"=="MANAGE" if "!_mg!"=="1" (
+  echo   !cWarn!This is the only MANAGE access in this scope.!c0!
+  echo   !cWarn!After the change, only a workspace admin can change the access here.!c0!
+)
+if /i "!PRIN!"=="!DBX_USER!" (
+  echo   !cWarn!This is your user.!c0!
+  echo   !cWarn!After the change, you have access to this scope only as a workspace admin or from a group.!c0!
+)
+echo   Remove the !PERM! access of !cHead!!PRIN!!c0! in !SCOPE!?
 call :confirm
 if not defined CONFIRMED goto :scope_page_show
 set "DBX_ARGS=secrets delete-acl "!SCOPE!" "!PRIN!" -p "!SP!""
 call :dbx_args
-set "MSG=Removed the access for !PRIN!."
+set "MSG=BrickBat removed the access of !PRIN!."
 call :report
 goto :scope_page
 
 rem ---- delete the scope --------------------------------------------------------
 :scope_delete
 echo(
-echo   !cErr!Deleting !SCOPE! in !SP! removes it together with every secret in it. This cannot be undone.!c0!
-if /i "!SCOPE_TYPE!"=="AZURE_KEYVAULT" echo   !cDim!For a Key Vault-backed scope only the link goes - the Key Vault and its secrets stay.!c0!
+if /i "!SCOPE_TYPE!"=="AZURE_KEYVAULT" (
+  echo   !cErr!BrickBat deletes the scope !SCOPE! in !SP!.!c0!
+  echo   !cDim!The scope is a link to Azure Key Vault. The Key Vault and its secrets stay.!c0!
+) else (
+  echo   !cErr!BrickBat deletes the scope !SCOPE! in !SP! and all the secrets in it.!c0!
+)
+echo   !cErr!You cannot undo this.!c0!
 set "_c="
-set /p "_c=!c0!   Type the scope name to confirm (blank = back): "
+set /p "_c=!c0!   To delete it, type the scope name (blank = back): "
+if not defined _c goto :scope_page_show
 if "!_c!"=="!SCOPE!" goto :scope_delete_go
-echo   Nothing was deleted.
+echo   You typed a different name. BrickBat did not delete the scope.
 call :pause_any
 goto :scope_page_show
 :scope_delete_go
 call :dbx secrets delete-scope "!SCOPE!" -p "!SP!"
-set "MSG=Scope !SCOPE! deleted in !SP!."
+set "MSG=BrickBat deleted the scope !SCOPE! in !SP!."
 call :report
 if not "!DBX_RC!"=="0" goto :scope_page
 if defined SP_FAV (
@@ -1245,26 +1420,30 @@ rem ---- create a scope --------------------------------------------------------
 :scope_create
 call :screen "Create a scope in !DBX_PROFILE!"
 echo(
-echo   Scope names may use letters, digits, - _ and . and be up to 128 characters.
+echo   A scope name can have letters, digits, - _ . and @ only, and 128 characters or fewer.
+:scope_create_name
 set "NEWSCOPE="
 set /p "NEWSCOPE=!c0!   New scope name (blank = back): "
 if not defined NEWSCOPE goto :secrets_menu
 set "NEWSCOPE=!NEWSCOPE:"=!"
+call :trim_var NEWSCOPE
 if not defined NEWSCOPE goto :secrets_menu
-set "NEWSCOPE=!NEWSCOPE: =!"
-if not defined NEWSCOPE goto :secrets_menu
+if not "!NEWSCOPE: =!"=="!NEWSCOPE!" (
+  echo   !cErr!A scope name cannot have spaces.!c0!
+  goto :scope_create_name
+)
 call :bad_chars NEWSCOPE "@"
 if not errorlevel 1 (
-  echo   !cErr!Scope names may use letters, digits, - _ . and @ only, and not start with -.!c0!
-  call :pause_any
-  goto :scope_create
+  echo   !cErr!A scope name can have letters, digits, - _ . and @ only. It cannot start with -.!c0!
+  goto :scope_create_name
 )
 set "_akv="
 if defined DBX_HOST if not "!DBX_HOST:azuredatabricks=!"=="!DBX_HOST!" set "_akv=1"
 if not defined _akv goto :scope_create_manage
 echo(
-echo   !cKey![D]!c0! Databricks-backed - created right here
-echo   !cKey![K]!c0! Azure Key Vault-backed - opens the workspace page, these can only be made in the UI
+echo   Select the type of scope.
+echo   !cKey![D]!c0! Databricks scope. BrickBat creates it now.
+echo   !cKey![K]!c0! Azure Key Vault scope. You create it on a workspace page in your browser.
 echo   !cKey![B]!c0! Back
 echo(
 call :menu DKB
@@ -1272,16 +1451,16 @@ if "!MENU_KEY!"=="K" goto :scope_create_akv
 if not "!MENU_KEY!"=="D" goto :secrets_menu
 :scope_create_manage
 echo(
-echo   Who gets MANAGE from the start?
-echo   !cKey![M]!c0! Only me - recommended, grant others afterwards
-echo   !cKey![A]!c0! All users in the workspace - needed where access control per user is not available
+echo   Who gets MANAGE in the new scope?
+echo   !cKey![M]!c0! Only you. This is the recommended setting. Give access to others later.
+echo   !cKey![A]!c0! All users in the workspace. Use this when the workspace has no access control per user.
 echo(
 call :menu MA
 if not defined MENU_KEY goto :secrets_menu
 set "_imp="
 if "!MENU_KEY!"=="A" set "_imp=--initial-manage-principal users"
 call :dbx secrets create-scope "!NEWSCOPE!" -p "!DBX_PROFILE!" !_imp!
-set "MSG=Scope !NEWSCOPE! created."
+set "MSG=BrickBat created the scope !NEWSCOPE!."
 call :report
 if not "!DBX_RC!"=="0" goto :secrets_menu
 set "SP=!DBX_PROFILE!"
@@ -1292,7 +1471,7 @@ goto :scope_page
 :scope_create_akv
 start "" "!DBX_HOST!#secrets/createScope"
 echo(
-echo   The Create Secret Scope page is opening in your browser - use the name !cHead!!NEWSCOPE!!c0! there.
+echo   The Create Secret Scope page opens in your browser. Use the name !cHead!!NEWSCOPE!!c0! there.
 call :pause_any
 goto :secrets_menu
 
@@ -1300,7 +1479,7 @@ rem ---- results of a lookup ---------------------------------------------------
 :find_results
 echo(
 if not "!M_N!"=="0" goto :find_results_show
-echo   Nothing found.
+echo   No results.
 if defined M_NOTE echo   !cDim!!M_NOTE!!c0!
 if defined M_NOTE2 echo   !cDim!!M_NOTE2!!c0!
 call :pause_any
@@ -1328,23 +1507,25 @@ rem ---- one scope in every environment: compare it, then change it in some or a
 :compare_scope
 call :screen "One scope in every environment"
 echo(
-echo   Type the scope's name. It is looked up in every environment you are logged in to.
-echo   When the name has an environment word in it, like the dev in analytics.dev.secrets
-echo   or analytics_dev, the other environments are searched with that word swapped - qa,
-echo   prod and so on.
+echo   Type the name of the scope. BrickBat finds it in each environment where you are logged in.
+echo   The name can have an environment word, for example dev in analytics.dev.secrets.
+echo   BrickBat also finds the names with the other environment words, for example qa and prod.
 echo(
+:compare_scope_name
 set "Q_SCOPE="
 set /p "Q_SCOPE=!c0!   Scope name (blank = back): "
 if not defined Q_SCOPE goto :secrets_menu
 set "Q_SCOPE=!Q_SCOPE:"=!"
+call :trim_var Q_SCOPE
 if not defined Q_SCOPE goto :secrets_menu
-set "Q_SCOPE=!Q_SCOPE: =!"
-if not defined Q_SCOPE goto :secrets_menu
+if not "!Q_SCOPE: =!"=="!Q_SCOPE!" (
+  echo   !cErr!A scope name cannot have spaces.!c0!
+  goto :compare_scope_name
+)
 call :bad_chars Q_SCOPE "@"
 if not errorlevel 1 (
-  echo   !cErr!Scope names may use letters, digits, - _ . and @ only, and not start with -.!c0!
-  call :pause_any
-  goto :compare_scope
+  echo   !cErr!A scope name can have letters, digits, - _ . and @ only. It cannot start with -.!c0!
+  goto :compare_scope_name
 )
 set "CMP_BACK=menu"
 goto :compare_run
@@ -1361,15 +1542,16 @@ set "CMP_ORIGIN=!SCOPE_ORIGIN!"
 rem The scopes found replace the list of scopes, which the scope page may go back to
 set L_ > "%LSAVEF%" 2>nul
 :compare_run
-rem Q_SCOPE -> every environment's matching scopes in the L list, their keys numbered the same
+rem Q_SCOPE -> every environment's matching scopes in the L list, their secrets numbered the same
 rem in every environment in CK_*, and the screen in CMPF. One call per environment, two per scope
 call :scope_variants "!Q_SCOPE!"
 set "CMP_PAT=!VAR_PAT!"
+call :pat_words
 set "CMP_TITLE=!Q_SCOPE!"
 if defined VAR_PAT set "CMP_TITLE=!VAR_PAT!"
 call :screen "!CMP_TITLE! in every environment"
 echo(
-echo   !cDim!Checking logins...!c0!
+echo   !cDim!BrickBat reads your profiles and the scopes.!c0!
 call :load_profiles
 for /l %%i in (1,1,!CK_N!) do set "_CK_!CK_NAME_%%i!="
 set "CK_N=0"
@@ -1386,25 +1568,27 @@ call :clear_variants
 call :screen "!CMP_TITLE! in every environment"
 echo(
 if defined CMP_PAT (
-  echo   !cDim!* is one of: !ENV_WORDS!!c0!
+  echo   !cDim!* is one of the environment words: !ENV_WORDS!!c0!
   echo(
 )
 type "%CMPF%"
 if "!L_N!"=="0" (
-  echo   No scope called !CMP_TITLE! in the environments you are logged in to.
+  echo   BrickBat did not find !CMP_TITLE! in the environments where you are logged in.
   call :pause_any
   goto :compare_back
 )
 call :list_visible
-echo   !cDim!Keys have the same number in every environment.!c0!
+echo   !cDim!Scope numbers are at the left. Secret numbers are under Secrets.!c0!
+echo   !cDim!A secret has the same number in all environments.!c0!
+if defined CMP_PAT echo   !cDim!Secret names that are different only in the environment word have the same number.!c0!
 echo(
 set "_mk=ORB"
 if !V_N! leq !LOOKUP_LIMIT! (
   set "_mk=UGORB"
-  echo   !cKey![U]!c0! Add or update a key in some or all of these scopes
-  echo   !cKey![G]!c0! Grant or change access in some or all of these scopes
+  echo   !cKey![U]!c0! Add or update a secret in some or all of these scopes
+  echo   !cKey![G]!c0! Give or change access in some or all of these scopes
 )
-echo   !cKey![O]!c0! Open one of them     !cKey![R]!c0! Reload     !cKey![B]!c0! Back
+echo   !cKey![O]!c0! Open a scope     !cKey![R]!c0! Read again     !cKey![B]!c0! Back
 echo(
 call :menu !_mk!
 if "!MENU_KEY!"=="U" goto :list_set
@@ -1439,34 +1623,34 @@ rem ============================================================================
 if "!DBX_KIND!"=="account" (
   call :screen "Tables"
   echo(
-  echo   !cWarn!!DBX_PROFILE! is an account console profile.!c0! Tables live in workspaces,
-  echo   so switch to a workspace profile first.
+  echo   !cWarn!!DBX_PROFILE! is an account console profile.!c0! Tables are in workspaces.
+  echo   Switch to a workspace profile with P on the front page.
   call :pause_any
   goto :main
 )
 call :screen "Tables"
 call :wh_load
 echo(
-echo   !cDim!Tables are named catalog.schema.table. Open one to see its basics and its history, change!c0!
-echo   !cDim!its retention or make it append-only. Retention is set per Delta table: how far back its!c0!
-echo   !cDim!history goes, and how long VACUUM keeps files it no longer uses.!c0!
+echo   !cDim!The full name of a table is catalog.schema.table. Open a table to see its basics and history.!c0!
+echo   !cDim!On the table page, you can change the retention and turn append-only on or off.!c0!
+echo   !cDim!The retention sets the days of history and the days that VACUUM keeps the deleted files.!c0!
 echo(
 echo   !cKey![1]!c0! Browse catalogs and schemas in !cHead!!DBX_PROFILE!!c0!
 echo   !cKey![2]!c0! Search tables by name
-echo   !cKey![3]!c0! Open by name - a catalog, a schema or a table
-echo   !cKey![4]!c0! Dropped tables - find one and bring it back, or set how long they are kept
-echo   !cKey![W]!c0! Pick the SQL warehouse for changes and the history
+echo   !cKey![3]!c0! Open a catalog, a schema or a table by name
+echo   !cKey![4]!c0! Dropped tables: recover a table, or set how long Databricks keeps dropped tables
+echo   !cKey![W]!c0! Select the SQL warehouse for changes and the history
 echo   !cKey![B]!c0! Back
 echo(
 echo   !cDim!SQL WAREHOUSE!c0!
 if defined WH_ID (
   echo   !WH_NAME!  !cDim!!WH_ID!!c0!
 ) else (
-  echo   !cDim!  None picked yet - BrickBat asks for one the first time it needs one.!c0!
+  echo   !cDim!  None selected. BrickBat asks you to select one when it must use a warehouse.!c0!
 )
 echo(
-echo   !cDim!Browsing and searching need no warehouse. Changes and the history run as SQL on it,!c0!
-echo   !cDim!and a stopped warehouse starts for that.!c0!
+echo   !cDim!BrickBat uses SQL on the warehouse for changes, for the history and for dropped tables.!c0!
+echo   !cDim!If the warehouse is stopped, it starts.!c0!
 echo(
 call :menu 1234WB
 if "!MENU_KEY!"=="1" goto :tb_catalogs
@@ -1485,7 +1669,7 @@ rem ---- browse: catalogs, then schemas, then the tables of one schema - one cal
 set "TB_VIA=browse"
 call :screen "Catalogs in !DBX_PROFILE!"
 echo(
-echo   !cDim!Loading catalogs...!c0!
+echo   !cDim!BrickBat reads the catalogs.!c0!
 call :load_catalogs
 if errorlevel 1 (
   echo(
@@ -1495,7 +1679,7 @@ if errorlevel 1 (
 )
 if "!CA_N!"=="0" (
   echo(
-  echo   No catalogs, or you are not allowed to see any.
+  echo   This workspace has no catalogs, or you do not have permission to see them.
   call :pause_any
   goto :tables_menu
 )
@@ -1514,7 +1698,7 @@ set "TB_CAT=!CA_NAME_%PICK%!"
 :tb_schemas
 call :screen "Schemas in !TB_CAT!"
 echo(
-echo   !cDim!Loading schemas...!c0!
+echo   !cDim!BrickBat reads the schemas.!c0!
 call :load_schemas "!TB_CAT!"
 if errorlevel 1 (
   echo(
@@ -1524,7 +1708,7 @@ if errorlevel 1 (
 )
 if "!SH_N!"=="0" (
   echo(
-  echo   No schemas in !TB_CAT! that you can see.
+  echo   There are no schemas in !TB_CAT!, or you do not have permission to see them.
   call :pause_any
   goto :tb_up_cat
 )
@@ -1542,7 +1726,7 @@ set "TB_SCH=!SH_NAME_%PICK%!"
 :tb_tables
 call :screen "Tables in !TB_CAT!.!TB_SCH!"
 echo(
-echo   !cDim!Loading the tables and their retention...!c0!
+echo   !cDim!BrickBat reads the tables and their retention.!c0!
 call :load_tables "!TB_CAT!" "!TB_SCH!"
 if errorlevel 1 (
   echo(
@@ -1552,7 +1736,7 @@ if errorlevel 1 (
 )
 if "!TL_N!"=="0" (
   echo(
-  echo   No tables in !TB_CAT!.!TB_SCH! that you can see.
+  echo   There are no tables in !TB_CAT!.!TB_SCH!, or you do not have permission to see them.
   call :pause_any
   goto :tb_up_sch
 )
@@ -1565,41 +1749,42 @@ rem ---- search table names - one call per catalog -----------------------------
 :tb_search
 call :screen "Search tables by name"
 echo(
-echo   !cDim!Finds tables, views and other objects whose name contains what you type.!c0!
+echo   !cDim!BrickBat finds tables, views and other objects from part of the name.!c0!
+:tb_search_ask
 set "Q_TAB="
-set /p "Q_TAB=!c0!   Table name contains (blank = back): "
+set /p "Q_TAB=!c0!   Part of the table name (blank = back): "
 if not defined Q_TAB goto :tables_menu
 set "Q_TAB=!Q_TAB:"=!"
-if not defined Q_TAB goto :tables_menu
-set "Q_TAB=!Q_TAB: =!"
+call :trim_var Q_TAB
 if not defined Q_TAB goto :tables_menu
 call :bad_chars Q_TAB ""
 if errorlevel 1 if "!Q_TAB:.=!"=="!Q_TAB!" goto :tb_search_cat
-echo   !cErr!Type part of the table name only - letters, digits, - and _, without dots.!c0!
-call :pause_any
-goto :tb_search
+echo   !cErr!Type only part of the table name, without the catalog and the schema.!c0!
+echo   !cErr!Use letters, digits, - and _ only. The text cannot start with -.!c0!
+goto :tb_search_ask
 :tb_search_cat
 rem Unity Catalog keeps names in lower case
 for %%c in (a b c d e f g h i j k l m n o p q r s t u v w x y z) do set "Q_TAB=!Q_TAB:%%c=%%c!"
 echo(
-echo   !cDim!Searching every catalog costs one call per catalog.!c0!
+echo   Type a catalog name to search in that catalog only.
+echo   !cDim!To search all the catalogs, BrickBat makes one call for each catalog.!c0!
+:tb_search_cat_ask
 set "Q_CAT="
-set /p "Q_CAT=!c0!   Only in catalog (blank = every catalog): "
+set /p "Q_CAT=!c0!   Catalog name (blank = all the catalogs): "
 if defined Q_CAT set "Q_CAT=!Q_CAT:"=!"
-if defined Q_CAT set "Q_CAT=!Q_CAT: =!"
+if defined Q_CAT call :trim_var Q_CAT
 if defined Q_CAT (
   set "_ok="
   call :bad_chars Q_CAT ""
   if errorlevel 1 if "!Q_CAT:.=!"=="!Q_CAT!" set "_ok=1"
   if not defined _ok (
-    echo   !cErr!Type one catalog name - letters, digits, - and _, without dots.!c0!
-    call :pause_any
-    goto :tb_search
+    echo   !cErr!Type one catalog name. Use letters, digits, - and _ only.!c0!
+    goto :tb_search_cat_ask
   )
   for %%c in (a b c d e f g h i j k l m n o p q r s t u v w x y z) do set "Q_CAT=!Q_CAT:%%c=%%c!"
 )
 echo(
-echo   !cDim!Searching...!c0!
+echo   !cDim!BrickBat searches the tables.!c0!
 set "TL_N=0"
 set "_tskipis=1"
 set "_tk="
@@ -1620,12 +1805,12 @@ call :tl_add_catalog "!Q_CAT!"
 set "_tskipis="
 if not "!TL_N!"=="0" goto :tb_search_found
 echo(
-echo   No table names contain !Q_TAB!.
+echo   BrickBat did not find a table with !Q_TAB! in the name.
 call :pause_any
 goto :tables_menu
 :tb_search_found
-set "TL_TITLE=Tables matching !Q_TAB!"
-if defined Q_CAT set "TL_TITLE=Tables in !Q_CAT! matching !Q_TAB!"
+set "TL_TITLE=Tables with !Q_TAB! in the name"
+if defined Q_CAT set "TL_TITLE=Tables in !Q_CAT! with !Q_TAB! in the name"
 set "TL_FILTER="
 set "TL_BACK=menu"
 if not "!TL_N!"=="1" goto :tl_show
@@ -1638,17 +1823,17 @@ rem ---- open a table by its full name - one call ------------------------------
 :tb_open_name
 call :screen "Open by name"
 echo(
-echo   Type as much of the name as you know: a catalog, catalog.schema or catalog.schema.table.
-echo   !cDim!For example  main                a catalog - pick or search its schemas!c0!
-echo   !cDim!             main.sales          a schema - its tables and their retention!c0!
-echo   !cDim!             main.sales.orders   a table!c0!
+echo   Type the name of a catalog, a schema or a table. Put a dot between the names.
+echo   !cDim!For example  main                a catalog. BrickBat shows its schemas.!c0!
+echo   !cDim!             main.sales          a schema. BrickBat shows its tables.!c0!
+echo   !cDim!             main.sales.orders   a table. BrickBat opens it.!c0!
 echo(
+:tb_open_name_ask
 set "_in="
 set /p "_in=!c0!   Name (blank = back): "
 if not defined _in goto :tables_menu
 set "_in=!_in:"=!"
-if not defined _in goto :tables_menu
-set "_in=!_in: =!"
+call :trim_var _in
 if not defined _in goto :tables_menu
 if "!_in:~-1!"=="." set "_in=!_in:~0,-1!"
 if not defined _in goto :tables_menu
@@ -1668,9 +1853,9 @@ if defined _ok for /f "tokens=1-4 delims=." %%a in ("!_in!") do (
 if defined _n4 set "_ok="
 if not defined _n1 set "_ok="
 if not defined _ok (
-  echo   !cErr!Type one to three names with dots between them, like main.sales - letters, digits, - and _.!c0!
-  call :pause_any
-  goto :tb_open_name
+  echo   !cErr!Type one, two or three names with a dot between them, for example main.sales.!c0!
+  echo   !cErr!A name can have letters, digits, - and _ only. It cannot start with -.!c0!
+  goto :tb_open_name_ask
 )
 rem Unity Catalog keeps names in lower case
 for %%c in (a b c d e f g h i j k l m n o p q r s t u v w x y z) do set "_in=!_in:%%c=%%c!"
@@ -1710,31 +1895,31 @@ call :screen "!TL_TITLE!"
 echo(
 call :tl_visible
 if "!V_N!"=="0" (
-  echo   !cDim!No table names in this list contain !TL_FILTER!.!c0!
+  echo   !cDim!No table in this list has !TL_FILTER! in the name.!c0!
 ) else (
   echo   !cDim!     Table                                                Type       History       Deleted files!c0!
   for /f "usebackq delims=" %%n in ("%VISF%") do call :tl_row %%n
 )
 echo(
 if defined TL_FILTER (
-  echo   !cDim!Filter: !TL_FILTER!  -  !V_N! of !TL_N! tables shown!c0!
+  echo   !cDim!Filter: !TL_FILTER!   Shown: !V_N! of !TL_N! tables!c0!
 ) else (
   echo   !cDim!!TL_N! tables!c0!
 )
 set "_unk="
 for /f "usebackq delims=" %%n in ("%VISF%") do if not defined TL_KNOWN_%%n set "_unk=1"
-if defined _unk echo   !cDim!? = not read yet. Opening a table or changing its retention reads it.!c0!
+if defined _unk echo   !cDim!? = not read. BrickBat reads it when you open the table or change the retention.!c0!
 echo(
 if "!V_N!"=="0" goto :tl_menu_empty
 echo   !cKey![O]!c0! Open a table     !cKey![F]!c0! Filter by name     !cKey![B]!c0! Back
-echo   !cKey![R]!c0! Change the retention of some or all of them
+echo   !cKey![R]!c0! Change the retention of some or all of these tables
 set "_mk=OFBR"
 if defined _unk if !V_N! leq !LOOKUP_LIMIT! (
-  echo   !cKey![V]!c0! Read the retention of these !V_N! tables - one call each
+  echo   !cKey![V]!c0! Read the retention of these !V_N! tables. BrickBat makes one call for each table.
   set "_mk=!_mk!V"
 )
 if "!TL_BACK!"=="schemas" (
-  echo   !cKey![U]!c0! Dropped tables in !TB_CAT!.!TB_SCH! - bring one back, or set how long they are kept
+  echo   !cKey![U]!c0! Dropped tables in !TB_CAT!.!TB_SCH!: recover a table, or set how long Databricks keeps them
   set "_mk=!_mk!U"
 )
 echo(
@@ -1772,7 +1957,7 @@ goto :tp
 :tl_filter
 echo(
 set "_in="
-set /p "_in=!c0!   Table name contains (blank = show the whole list): "
+set /p "_in=!c0!   Part of the table name (blank = show all the tables): "
 if defined _in set "_in=!_in:"=!"
 call :trim_var _in
 set "TL_FILTER=!_in!"
@@ -1787,35 +1972,42 @@ for /f "usebackq delims=" %%n in ("%VISF%") do call :tl_fill %%n
 set "_prog="
 goto :tl_show
 
-rem ---- the retention of the tables picked - one ALTER TABLE each, two to set and reset
+rem ---- the retention of the tables selected - one ALTER TABLE each, two to set and reset
 :tl_ret
 echo(
-echo   Changes the retention of the tables you pick. Views, pipeline tables and tables
-echo   that are not Delta are left out.
+echo   Change the retention of some or all of these tables. Do these 3 steps:
+echo     1. Type the days of history.
+echo     2. Type the days for deleted files.
+echo     3. Select the tables.
+echo   BrickBat does not change views, pipeline tables or tables that are not Delta.
 echo(
-call :ask_retention
+call :ask_retention steps
 if errorlevel 1 goto :tl_show
 echo(
+echo   !cHead!Step 3 of 3: The tables!c0!
 call :tl_pick
 if errorlevel 1 goto :tl_show
 call :wh_ensure
 if errorlevel 1 goto :tl_show
-call :screen "Change the retention of !T_N! tables"
+call :screen "Change the retention of !T_NS!"
 echo(
-echo   !cDim!Reading the current retention of the tables not read yet - one call per table.!c0!
+echo   !cDim!BrickBat reads the tables that it did not read before. It makes one call for each table.!c0!
 echo(
 set "T_GO=0"
 set "_done=0"
 for /l %%i in (1,1,!T_N!) do call :tl_ret_row %%i
 echo(
 if "!T_GO!"=="0" (
-  echo   Nothing to change.
+  echo   There is nothing to change.
   call :pause_any
   goto :tl_show
 )
-echo   !cDim!Each change runs ALTER TABLE on SQL warehouse !WH_NAME!. It needs you to own the!c0!
-echo   !cDim!table, or have MANAGE on it. A shorter history can't be made longer again later.!c0!
-echo   Change the retention of the !T_GO! tables that change?
+set "T_GS=!T_GO! tables"
+if "!T_GO!"=="1" set "T_GS=1 table"
+echo   !cDim!BrickBat runs ALTER TABLE on the SQL warehouse !WH_NAME! for each table.!c0!
+echo   !cDim!To change a table, you must be its owner or have MANAGE on it.!c0!
+echo   !cDim!If you make the history shorter, you cannot recover the older history.!c0!
+echo   Change the retention of !T_GS!?
 call :confirm
 if not defined CONFIRMED goto :tl_show
 set "T_OK=0"
@@ -1824,9 +2016,14 @@ set "_done=0"
 for /l %%i in (1,1,!T_N!) do if defined T_DO_%%i call :tl_ret_one %%i
 echo(
 if "!T_OK!"=="!T_GO!" (
-  echo   !cOk!Changed the retention of all !T_GO! tables.!c0!
+  echo   !cOk!BrickBat changed the retention of !T_GS!.!c0!
 ) else (
-  echo   !cWarn!Changed the retention of !T_OK! of !T_GO! tables. Not changed:!T_FAIL!!c0!
+  if "!T_OK!"=="0" (
+    echo   !cErr!BrickBat did not change the retention.!c0!
+  ) else (
+    echo   !cWarn!BrickBat changed the retention of !T_OK! of !T_GO! tables.!c0!
+  )
+  echo   !cWarn!Not changed:!T_FAIL!!c0!
 )
 call :pause_any
 goto :tl_show
@@ -1844,17 +2041,18 @@ for %%e in (!_e!) do (
   set "_kn=!TL_KNOWN_%%e!"
 )
 if not defined _kn (
-  echo  !cKey!!_num:~-4!!c0!  !_tfn!  !cWarn!skipped - could not read it: !TI_ERR!!c0!
+  echo  !cKey!!_num:~-4!!c0!  !_tfn!  !cWarn!BrickBat could not read it. No change.!c0!
+  if defined TI_ERR echo        !cWarn!!TI_ERR!!c0!
   exit /b 0
 )
 call :tl_alterable !_e!
 if errorlevel 1 (
-  echo  !cKey!!_num:~-4!!c0!  !_tfn!  !cDim!skipped - !_why!!c0!
+  echo  !cKey!!_num:~-4!!c0!  !_tfn!  !cDim!It is a !_why!. No change.!c0!
   exit /b 0
 )
 call :ret_plan
 if not defined _chg (
-  echo  !cKey!!_num:~-4!!c0!  !_tfn!  !cDim!skipped - has this retention already!c0!
+  echo  !cKey!!_num:~-4!!c0!  !_tfn!  !cDim!It has this retention now. No change.!c0!
   exit /b 0
 )
 set "T_DO_%~1=1"
@@ -1881,7 +2079,7 @@ if "!_rc!"=="0" (
   set /a T_OK+=1
   set "TL_LOG_!_e!=!_nl!"
   set "TL_DEL_!_e!=!_nd!"
-  echo   !cOk!Done.!c0!
+  echo   !cOk!BrickBat changed the retention.!c0!
 ) else (
   set "T_FAIL=!T_FAIL! !_tfn!"
   echo   !cErr!!SQL_ERR!!c0!
@@ -1892,13 +2090,13 @@ rem ---- one table: its basics, its retention and actions ----------------------
 :tp
 call :screen "Table !TP_NAME!"
 echo(
-echo   !cDim!Loading !TP_NAME!...!c0!
+echo   !cDim!BrickBat reads !TP_NAME!.!c0!
 call :load_table "!TP_NAME!"
 if not errorlevel 1 goto :tp_loaded
 echo(
 call :show_err tables
 echo(
-echo   !cKey![L]!c0! Try again     !cKey![B]!c0! Back
+echo   !cKey![L]!c0! Read again     !cKey![B]!c0! Back
 echo(
 call :menu LB
 if "!MENU_KEY!"=="L" goto :tp
@@ -1924,27 +2122,27 @@ if defined _date echo   !cDim!Updated      !c0!!_date!!_by!
 if defined TI_LOC echo   !cDim!Location     !c0!!TI_LOC!
 if defined TI_COMMENT echo   !cDim!Comment      !c0!!TI_COMMENT!
 if not "!TC_N!"=="0" echo   !cDim!Columns      !c0!!TC_N!  !cDim!C lists them!c0!
-if /i "!TI_PO!"=="ENABLE" echo   !cDim!Maintenance  !c0!predictive optimization on  !cDim!Databricks runs VACUUM on it, using the retention below!c0!
-if /i "!TI_PO!"=="DISABLE" echo   !cDim!Maintenance  !c0!predictive optimization off  !cDim!old files go only when someone runs VACUUM!c0!
+if /i "!TI_PO!"=="ENABLE" echo   !cDim!Maintenance  !c0!predictive optimization on  !cDim!Databricks runs VACUUM with the retention below.!c0!
+if /i "!TI_PO!"=="DISABLE" echo   !cDim!Maintenance  !c0!predictive optimization off  !cDim!VACUUM runs only when a user starts it.!c0!
 echo(
 echo   !cHead!RETENTION!c0!
 call :can_retain "!TI_TYPE!" "!TI_FMT!"
 if errorlevel 1 (
-  echo   !cDim!  Retention is set on Delta tables only - this is a !_why!.!c0!
-  if /i "!TI_TYPE!"=="STREAMING_TABLE" echo   !cDim!  Its pipeline manages it, so set the table properties in the pipeline.!c0!
-  if /i "!TI_TYPE!"=="MATERIALIZED_VIEW" echo   !cDim!  Its pipeline manages it, so set the table properties in the pipeline.!c0!
+  echo   !cDim!  Only Delta tables have a retention. This is a !_why!.!c0!
+  if /i "!TI_TYPE!"=="STREAMING_TABLE" echo   !cDim!  A pipeline manages this table. Set the table properties in the pipeline.!c0!
+  if /i "!TI_TYPE!"=="MATERIALIZED_VIEW" echo   !cDim!  A pipeline manages this table. Set the table properties in the pipeline.!c0!
   goto :tp_menu
 )
 call :ret_cell "!TI_LOG!" 30 10
 set "_tag="
 if not defined TI_LOG set "_tag=default"
 call :pad _tag 9
-echo   !cDim!History        !c0!!_cell!!cDim!!_tag!time travel and DESCRIBE HISTORY reach back this far!c0!
+echo   !cDim!History        !c0!!_cell!!cDim!!_tag!time travel and DESCRIBE HISTORY go back this far!c0!
 call :ret_cell "!TI_DEL!" 7 10
 set "_tag="
 if not defined TI_DEL set "_tag=default"
 call :pad _tag 9
-echo   !cDim!Deleted files  !c0!!_cell!!cDim!!_tag!VACUUM keeps files the table no longer uses this long!c0!
+echo   !cDim!Deleted files  !c0!!_cell!!cDim!!_tag!VACUUM keeps files that the table does not use this long!c0!
 set "_nl=!TI_LOG!"
 set "_nd=!TI_DEL!"
 call :ret_warn ""
@@ -1954,11 +2152,11 @@ echo   !cHead!WRITES!c0!
 rem Laid out like the retention above: the value, default when the property isn't set, what it means
 set "_o=off"
 set "_oc="
-set "_ad=rows can be added, changed and deleted"
+set "_ad=you can add, change and delete rows"
 if /i "!TI_APP!"=="true" (
   set "_o=on"
   set "_oc=!cWarn!"
-  set "_ad=rows can only be added - UPDATE, DELETE and MERGE that change rows fail"
+  set "_ad=you can only add rows. UPDATE and DELETE fail."
 )
 set "_tag="
 if not defined TI_APP set "_tag=default"
@@ -1976,19 +2174,19 @@ call :can_retain "!TI_TYPE!" "!TI_FMT!"
 if errorlevel 1 goto :tp_menu_hist
 set "_al=Turn append-only on"
 if /i "!TI_APP!"=="true" set "_al=Turn append-only off"
-echo   !cKey![R]!c0! Change retention           !cKey![A]!c0! !_al!
+echo   !cKey![R]!c0! Change the retention       !cKey![A]!c0! !_al!
 set "_mk=!_mk!RA"
 :tp_menu_hist
 call :can_history "!TI_TYPE!" "!TI_FMT!"
 if errorlevel 1 goto :tp_menu_rest
-echo   !cKey![H]!c0! History and files - every action on the table
+echo   !cKey![H]!c0! History and files: all the actions on the table
 set "_mk=!_mk!H"
 :tp_menu_rest
 set "_sch="
 for /f "tokens=1,2 delims=." %%a in ("!TI_NAME!") do set "_sch=%%a.%%b"
 echo   !cKey![C]!c0! Show the columns           !cKey![W]!c0! Open in Catalog Explorer
-if not "!TP_BACK!"=="dropped" echo   !cKey![U]!c0! Dropped tables in !_sch! - bring one back, or set how long they are kept
-echo   !cKey![L]!c0! Reload                     !cKey![B]!c0! Back
+if not "!TP_BACK!"=="dropped" echo   !cKey![U]!c0! Dropped tables in !_sch!: recover a table, or set how long Databricks keeps them
+echo   !cKey![L]!c0! Read again                 !cKey![B]!c0! Back
 echo(
 call :menu !_mk!
 if "!MENU_KEY!"=="R" goto :tp_ret
@@ -2009,7 +2207,7 @@ goto :tables_menu
 :tp_columns
 call :screen "Columns of !TI_NAME!"
 echo(
-if "!TC_N!"=="0" echo   !cDim!No columns listed.!c0!
+if "!TC_N!"=="0" echo   !cDim!There are no columns to show.!c0!
 for /l %%i in (1,1,!TC_N!) do call :column_row %%i
 call :pause_any
 goto :tp_show
@@ -2023,7 +2221,7 @@ goto :tp_show
 echo(
 call :can_retain "!TI_TYPE!" "!TI_FMT!"
 if errorlevel 1 (
-  echo   !cWarn!Retention is set on Delta tables only - this is a !_why!.!c0!
+  echo   !cWarn!BrickBat sets the retention only on Delta tables. This is a !_why!.!c0!
   call :pause_any
   goto :tp_show
 )
@@ -2034,7 +2232,7 @@ set "_cd=!TI_DEL!"
 call :ret_plan
 if not defined _chg (
   echo(
-  echo   !cDim!!TI_NAME! has this retention already - nothing to change.!c0!
+  echo   !cDim!!TI_NAME! has this retention now. There is nothing to change.!c0!
   call :pause_any
   goto :tp_show
 )
@@ -2046,8 +2244,9 @@ echo   !cDim!History        !c0!!_pl!
 echo   !cDim!Deleted files  !c0!!_pd!
 call :ret_warn ""
 echo(
-echo   !cDim!This runs ALTER TABLE on SQL warehouse !WH_NAME!. It needs you to own the table,!c0!
-echo   !cDim!or have MANAGE on it. A shorter history can't be made longer again later.!c0!
+echo   !cDim!BrickBat runs ALTER TABLE on the SQL warehouse !WH_NAME!.!c0!
+echo   !cDim!To change the table, you must be its owner or have MANAGE on it.!c0!
+echo   !cDim!If you make the history shorter, you cannot recover the older history.!c0!
 echo   Change the retention of !cHead!!TI_NAME!!c0!?
 call :confirm
 if not defined CONFIRMED goto :tp_show
@@ -2055,10 +2254,10 @@ echo(
 call :ret_apply "!TI_NAME!"
 echo(
 if "!_rc!"=="0" (
-  echo   !cOk!The retention of !TI_NAME! is changed.!c0!
+  echo   !cOk!BrickBat changed the retention of !TI_NAME!.!c0!
 ) else (
   echo   !cErr!!SQL_ERR!!c0!
-  echo   !cDim!Nothing more was changed.!c0!
+  echo   !cDim!BrickBat did not make more changes.!c0!
 )
 call :pause_any
 goto :tp
@@ -2068,13 +2267,13 @@ rem ---- append-only: the table property delta.appendOnly - one ALTER TABLE ----
 echo(
 call :can_retain "!TI_TYPE!" "!TI_FMT!"
 if errorlevel 1 (
-  echo   !cWarn!Append-only is set on Delta tables only - this is a !_why!.!c0!
+  echo   !cWarn!Only Delta tables have append-only. This is a !_why!.!c0!
   call :pause_any
   goto :tp_show
 )
 call :sql_name "!TI_NAME!"
 if errorlevel 1 (
-  echo   !cErr!BrickBat changes tables whose names use letters, digits, - and _ only.!c0!
+  echo   !cErr!BrickBat cannot change this table. The name must have letters, digits, - and _ only.!c0!
   call :pause_any
   goto :tp_show
 )
@@ -2089,15 +2288,15 @@ if /i "!TI_APP!"=="true" (
 call :screen "Append-only for !TI_NAME!"
 echo(
 if "!_av!"=="true" (
-  echo   With append-only on, rows can only be added to !TI_NAME!.
-  echo   !cDim!UPDATE, DELETE and MERGE that change or remove rows fail, and so does overwriting!c0!
-  echo   !cDim!the table. INSERT, appends, OPTIMIZE and VACUUM still work.!c0!
+  echo   When append-only is on, you can only add rows to !TI_NAME!.
+  echo   !cDim!UPDATE, DELETE and MERGE that change or delete rows fail.!c0!
+  echo   !cDim!An overwrite of the table also fails. INSERT, OPTIMIZE and VACUUM continue to work.!c0!
 ) else (
-  echo   With append-only off, the rows of !TI_NAME! can be changed and deleted again.
+  echo   When append-only is off, you can change and delete the rows of !TI_NAME! again.
 )
 echo(
-echo   !cDim!This runs ALTER TABLE on SQL warehouse !WH_NAME!. It needs you to own the table,!c0!
-echo   !cDim!or have MANAGE on it.!c0!
+echo   !cDim!BrickBat runs ALTER TABLE on the SQL warehouse !WH_NAME!.!c0!
+echo   !cDim!To change the table, you must be its owner or have MANAGE on it.!c0!
 echo   Turn append-only !cHead!!_aw!!c0! for !cHead!!TI_NAME!!c0!?
 call :confirm
 if not defined CONFIRMED goto :tp_show
@@ -2109,7 +2308,7 @@ if errorlevel 1 set "_rf=1"
 echo(
 if defined _rf (
   echo   !cErr!!SQL_ERR!!c0!
-  echo   !cDim!Nothing was changed.!c0!
+  echo   !cDim!BrickBat did not change the table.!c0!
 ) else (
   echo   !cOk!Append-only is !_aw! for !TI_NAME!.!c0!
 )
@@ -2131,19 +2330,19 @@ rem      ALTER SCHEMA ... SET RETAIN DROPPED
 :ud
 call :screen "Dropped tables"
 echo(
-echo   Type where the table was. BrickBat lists the tables dropped there that UNDROP can still
-echo   bring back, and brings back the one you pick.
+echo   Type the catalog or the schema where the table was. You can add part of the table name.
+echo   BrickBat shows the dropped tables that UNDROP can recover. Select a table to recover it.
 echo(
-echo   !cDim!For example  main                every schema in the catalog main!c0!
+echo   !cDim!For example  main                all the schemas in the catalog main!c0!
 echo   !cDim!             main.sales          the schema main.sales!c0!
-echo   !cDim!             main.sales.orders   the tables in main.sales with orders in their name!c0!
+echo   !cDim!             main.sales.orders   the tables in main.sales with orders in the name!c0!
 echo(
+:ud_name_ask
 set "_in="
 set /p "_in=!c0!   Catalog, catalog.schema or catalog.schema.table (blank = back): "
 if not defined _in goto :tables_menu
 set "_in=!_in:"=!"
-if not defined _in goto :tables_menu
-set "_in=!_in: =!"
+call :trim_var _in
 if not defined _in goto :tables_menu
 if "!_in:~-1!"=="." set "_in=!_in:~0,-1!"
 if not defined _in goto :tables_menu
@@ -2154,9 +2353,9 @@ set "_n4="
 if defined _ok for /f "tokens=1-4 delims=." %%a in ("!_in!") do set "_n4=%%d"
 if defined _n4 set "_ok="
 if not defined _ok (
-  echo   !cErr!Type one to three names with dots between them, like main.sales - letters, digits, - and _.!c0!
-  call :pause_any
-  goto :ud
+  echo   !cErr!Type one, two or three names with a dot between them, for example main.sales.!c0!
+  echo   !cErr!A name can have letters, digits, - and _ only. It cannot start with -.!c0!
+  goto :ud_name_ask
 )
 rem Unity Catalog keeps names in lower case
 for %%c in (a b c d e f g h i j k l m n o p q r s t u v w x y z) do set "_in=!_in:%%c=%%c!"
@@ -2188,7 +2387,7 @@ if defined UD_SCH (
 )
 call :screen "Dropped tables in !UD_NAME!"
 echo(
-echo   !cDim!Loading the schemas of !UD_CAT!...!c0!
+echo   !cDim!BrickBat reads the schemas of !UD_CAT!.!c0!
 call :load_schemas "!UD_CAT!"
 if errorlevel 1 (
   echo(
@@ -2202,32 +2401,31 @@ if !DS_N! leq !LOOKUP_LIMIT! goto :dt_read
 :dt_narrow
 call :screen "Dropped tables in !UD_NAME!"
 echo(
-echo   !UD_CAT! has !DS_ALL! schemas. BrickBat looks in up to !LOOKUP_LIMIT! at a time - one SQL statement
-echo   each - so type part of the schema name.
+echo   !UD_CAT! has !DS_ALL! schemas. BrickBat looks in a maximum of !LOOKUP_LIMIT! schemas at a time.
+echo   Type part of the schema name to make the list shorter.
+echo   !cDim!BrickBat runs one SQL statement for each schema.!c0!
 echo   !cDim!LOOKUP_LIMIT at the top of brickbat.bat sets how many.!c0!
 echo(
+:dt_narrow_ask
 set "_in="
-set /p "_in=!c0!   Schema name contains (blank = back): "
+set /p "_in=!c0!   Part of the schema name (blank = back): "
 if defined _in set "_in=!_in:"=!"
 call :trim_var _in
 if not defined _in goto :dt_back
 call :bad_chars _in ""
 if not errorlevel 1 (
-  echo   !cErr!Type letters, digits, - and _ only.!c0!
-  call :pause_any
-  goto :dt_narrow
+  echo   !cErr!Use letters, digits, - and _ only. The text cannot start with -.!c0!
+  goto :dt_narrow_ask
 )
 set "DS_FILTER=!_in!"
 call :dt_schemas
 if "!DS_N!"=="0" (
-  echo   !cErr!No schema names in !UD_CAT! contain !DS_FILTER!.!c0!
-  call :pause_any
-  goto :dt_narrow
+  echo   !cErr!No schema in !UD_CAT! has !DS_FILTER! in the name.!c0!
+  goto :dt_narrow_ask
 )
 if !DS_N! gtr !LOOKUP_LIMIT! (
-  echo   !cErr!!DS_N! schema names contain !DS_FILTER! - type more of the name.!c0!
-  call :pause_any
-  goto :dt_narrow
+  echo   !cErr!!DS_N! schemas have !DS_FILTER! in the name. Type more of the name.!c0!
+  goto :dt_narrow_ask
 )
 
 :dt_read
@@ -2242,9 +2440,10 @@ set "DT_MORE=0"
 set "_done=0"
 if "!DS_N!"=="0" goto :dt_show
 if "!DS_N!"=="1" (
-  echo   !cDim!Reading the dropped tables in !UD_CAT!.!DS_1! on SQL warehouse !WH_NAME!...!c0!
+  echo   !cDim!BrickBat reads the dropped tables in !UD_CAT!.!DS_1! on the SQL warehouse !WH_NAME!.!c0!
 ) else (
-  echo   !cDim!Looking in !DS_N! schemas of !UD_CAT! on SQL warehouse !WH_NAME! - one SQL statement each...!c0!
+  echo   !cDim!BrickBat reads the dropped tables in !DS_N! schemas of !UD_CAT!.!c0!
+  echo   !cDim!It runs one SQL statement for each schema on the SQL warehouse !WH_NAME!.!c0!
 )
 for /l %%s in (1,1,!DS_N!) do call :dt_read_schema %%s
 call :dt_order
@@ -2262,44 +2461,48 @@ if defined UD_SCH (
 for /l %%k in (1,1,!DT_N!) do call :dt_row %%k
 :dt_show_foot
 echo(
-if defined DS_FILTER echo   !cDim!In the !DS_N! schemas of !UD_CAT! whose name contains !DS_FILTER!.!c0!
+if defined DS_FILTER (
+  set "_sn=!DS_N! schemas"
+  if "!DS_N!"=="1" set "_sn=1 schema"
+  echo   !cDim!In !_sn! of !UD_CAT! with !DS_FILTER! in the name.!c0!
+)
 if "!DT_N!"=="0" (
   if "!DS_N!"=="0" (
-    echo   No schemas in !UD_CAT! that you can see.
+    echo   There are no schemas in !UD_CAT!, or you do not have permission to see them.
   ) else if "!DT_BAD!"=="0" (
-    echo   No dropped tables in !UD_NAME! that you can bring back.
+    echo   There are no dropped tables in !UD_NAME! that you can recover.
   )
 ) else if defined DT_FILTER (
-  echo   !cDim!Filter: !DT_FILTER!  -  !_shown! of !DT_N! dropped tables shown, the last one dropped first!c0!
+  echo   !cDim!Filter: !DT_FILTER!   Shown: !_shown! of !DT_N! dropped tables. The last table dropped is first.!c0!
 ) else (
-  echo   !cDim!!DT_N! dropped tables, the last one dropped first!c0!
+  echo   !cDim!!DT_N! dropped tables. The last table dropped is first.!c0!
 )
 if not "!DT_BAD!"=="0" (
   if "!DT_BAD!"=="!DS_N!" (
     echo   !cErr!!DT_ERR!!c0!
-    echo   !cDim!Check the name. Listing dropped tables needs USE CATALOG and USE SCHEMA, and CAN USE on!c0!
-    echo   !cDim!the warehouse.!c0!
+    echo   !cDim!Make sure that the name is correct.!c0!
+    echo   !cDim!To see dropped tables, you must have USE CATALOG, USE SCHEMA and CAN USE on the warehouse.!c0!
   ) else (
-    echo   !cWarn!!DT_BAD! of the !DS_N! schemas could not be read. The first answered:!c0!
+    echo   !cWarn!BrickBat could not read !DT_BAD! of the !DS_N! schemas. The first error:!c0!
     echo   !cWarn!!DT_ERR!!c0!
   )
 )
 if !DT_MORE! gtr 0 (
-  echo   !cDim!BrickBat reads up to !DROPPED_LIMIT! dropped tables per schema, so there may be more than these.!c0!
+  echo   !cDim!BrickBat reads a maximum of !DROPPED_LIMIT! dropped tables in each schema. There can be more.!c0!
   echo   !cDim!DROPPED_LIMIT at the top of brickbat.bat sets how many.!c0!
 )
 if not "!DT_BAD!"=="!DS_N!" (
-  echo   !cDim!Only the ones you may bring back are listed - all of them when you own the schema or its!c0!
-  echo   !cDim!catalog or have MANAGE on the schema, else your own. They can be brought back for 7 days after!c0!
-  echo   !cDim!they were dropped, unless the schema or catalog keeps them for another time - K shows and sets that.!c0!
+  echo   !cDim!BrickBat shows only the dropped tables that you can recover. These are all of them if you own!c0!
+  echo   !cDim!the schema or its catalog, or have MANAGE on the schema. If not, these are only your tables.!c0!
+  echo   !cDim!By default, Databricks keeps dropped tables for 7 days. To see or change this, press K.!c0!
 )
 echo(
 set "_mk=KRB"
 if not "!DT_N!"=="0" (
-  echo   !cKey![U]!c0! Bring one back             !cKey![F]!c0! Filter by name
+  echo   !cKey![U]!c0! Recover a table            !cKey![F]!c0! Filter by name
   set "_mk=UFKRB"
 )
-echo   !cKey![K]!c0! See or set how long tables dropped in !UD_NAME! are kept
+echo   !cKey![K]!c0! See or change how long Databricks keeps dropped tables in !UD_NAME!
 echo   !cKey![R]!c0! Read again                 !cKey![B]!c0! Back
 echo(
 call :menu !_mk!
@@ -2326,15 +2529,15 @@ goto :tp
 
 :dt_filter
 echo(
+:dt_filter_ask
 set "_in="
-set /p "_in=!c0!   Table name contains (blank = show them all): "
+set /p "_in=!c0!   Part of the table name (blank = show all the tables): "
 if defined _in set "_in=!_in:"=!"
 call :trim_var _in
 if defined _in call :bad_chars _in ""
 if defined _in if not errorlevel 1 (
-  echo   !cErr!Type letters, digits, . - and _ only.!c0!
-  call :pause_any
-  goto :dt_show
+  echo   !cErr!Use letters, digits, . - and _ only. The text cannot start with -.!c0!
+  goto :dt_filter_ask
 )
 set "DT_FILTER=!_in!"
 goto :dt_show
@@ -2342,26 +2545,26 @@ goto :dt_show
 rem ---- bring one back: UNDROP ... WITH ID, so the very table picked comes back even when more
 rem      tables of that name were dropped
 :dt_undrop
-call :pick_number !DT_N! "   Number of the table to bring back (blank = back): "
+call :pick_number !DT_N! "   Number of the table to recover (blank = back): "
 if not defined PICK goto :dt_show
 set "DU_I=!DT_O_%PICK%!"
 set "DU_NAME=!DT_FULL_%DU_I%!"
 set "DU_ID=!DT_ID_%DU_I%!"
 set "DU_TYPE=!DT_TYPE_%DU_I%!"
 if defined DT_DONE_%DU_I% (
-  echo   !cDim!!DU_NAME! is back already.!c0!
+  echo   !cDim!BrickBat already recovered !DU_NAME!.!c0!
   call :pause_any
   goto :dt_show
 )
 call :is_guid "!DU_ID!"
 if errorlevel 1 (
-  echo   !cErr!Databricks gave no table id for this one, so BrickBat can't bring it back.!c0!
+  echo   !cErr!BrickBat cannot recover this table. Databricks did not give its table ID.!c0!
   call :pause_any
   goto :dt_show
 )
 set "DU_SQL=UNDROP TABLE WITH ID '!DU_ID!'"
 if /i "!DU_TYPE!"=="MATERIALIZED_VIEW" set "DU_SQL=UNDROP MATERIALIZED VIEW WITH ID '!DU_ID!'"
-call :screen "Bring back !DU_NAME!"
+call :screen "Recover !DU_NAME!"
 echo(
 echo   !cDim!Table        !c0!!cHead!!DU_NAME!!c0!
 call :dt_type "!DU_TYPE!"
@@ -2376,21 +2579,23 @@ if defined DT_OWN_%DU_I% echo   !cDim!Owner        !c0!!DT_OWN_%DU_I%!
 if defined DT_CMT_%DU_I% echo   !cDim!Comment      !c0!!DT_CMT_%DU_I%!
 echo   !cDim!Id           !c0!!DU_ID!
 echo(
-echo   It comes back under its old name, !DU_NAME!.
-echo   !cDim!Primary and foreign keys don't come back - add them again with ALTER TABLE ... ADD CONSTRAINT.!c0!
-if /i "!DU_TYPE!"=="EXTERNAL" echo   !cDim!An external table also needs CREATE EXTERNAL TABLE on its external location.!c0!
+echo   The recovered table has its old name, !DU_NAME!.
+echo   !cDim!UNDROP does not recover primary keys and foreign keys.!c0!
+echo   !cDim!To add them again, use ALTER TABLE ... ADD CONSTRAINT.!c0!
+if /i "!DU_TYPE!"=="EXTERNAL" echo   !cDim!For an external table, you must also have CREATE EXTERNAL TABLE on its external location.!c0!
 set "_pl="
 if /i "!DU_TYPE!"=="MATERIALIZED_VIEW" set "_pl=1"
 if /i "!DU_TYPE!"=="STREAMING_TABLE" set "_pl=1"
 if defined _pl (
-  echo   !cDim!A materialized view or streaming table comes back only when a pipeline made it and that!c0!
-  echo   !cDim!pipeline still exists - not when it was created with Databricks SQL.!c0!
+  echo   !cDim!UNDROP can recover a materialized view or a streaming table only if a pipeline created it,!c0!
+  echo   !cDim!and the pipeline still exists. It cannot recover them if Databricks SQL created them.!c0!
 )
 echo(
-echo   !cDim!This runs !DU_SQL! on SQL warehouse !WH_NAME!.!c0!
-echo   !cDim!It needs you to own the table or have MANAGE on it, with CREATE TABLE on the schema - or!c0!
-echo   !cDim!to own the schema or its catalog.!c0!
-echo   Bring back !cHead!!DU_NAME!!c0!?
+echo   !cDim!BrickBat runs this statement on the SQL warehouse !WH_NAME!:!c0!
+echo   !cDim!  !DU_SQL!!c0!
+echo   !cDim!To recover the table, you must own the schema or its catalog.!c0!
+echo   !cDim!Or, you must own the table or have MANAGE on it, and have CREATE TABLE on the schema.!c0!
+echo   Recover !cHead!!DU_NAME!!c0!?
 call :confirm
 if not defined CONFIRMED goto :dt_show
 echo(
@@ -2400,7 +2605,7 @@ if errorlevel 1 goto :dt_undrop_failed
 set "DT_DONE_!DU_I!=1"
 set "DT_CHANGED=1"
 echo(
-echo   !cOk!!DU_NAME! is back.!c0!
+echo   !cOk!BrickBat recovered !DU_NAME!.!c0!
 goto :dt_undrop_done
 
 :dt_undrop_failed
@@ -2411,15 +2616,15 @@ set "_ae="
 if defined SQL_ERR if not "!SQL_ERR:ALREADY_EXISTS=!"=="!SQL_ERR!" set "_ae=1"
 if defined SQL_ERR if not "!SQL_ERR:already exists=!"=="!SQL_ERR!" set "_ae=1"
 if not defined _ae (
-  echo   !cDim!Nothing was changed.!c0!
+  echo   !cDim!BrickBat did not recover the table.!c0!
   call :pause_any
   goto :dt_show
 )
 echo(
-echo   A table named !DU_NAME! is there now, so the dropped one can't come back under that name.
-echo   Give the one that's there another name first.
+echo   A different table has the name !DU_NAME! now.
+echo   To recover the dropped table, first give a new name to the table that is there now.
 echo(
-echo   !cKey![N]!c0! Rename the !DU_NAME! that's there now, then bring the dropped one back
+echo   !cKey![N]!c0! Rename the table that is there now, then recover the dropped table
 echo   !cKey![B]!c0! Back
 echo(
 call :menu NB
@@ -2433,37 +2638,39 @@ for /f "tokens=1-3 delims=." %%a in ("!DU_NAME!") do (
   set "DR_OLD=%%c"
 )
 echo(
+echo   Type a new name for the table that is there now, in !DR_CAT!.!DR_SCH!.
+:dt_rename_ask
 set "_in="
-set /p "_in=!c0!   New name for the one that's there now, in !DR_CAT!.!DR_SCH! (blank = back): "
+set /p "_in=!c0!   New table name (blank = back): "
 if not defined _in goto :dt_show
 set "_in=!_in:"=!"
-if not defined _in goto :dt_show
-set "_in=!_in: =!"
+call :trim_var _in
 if not defined _in goto :dt_show
 set "_ok="
 call :bad_chars _in ""
 if errorlevel 1 if "!_in:.=!"=="!_in!" set "_ok=1"
 if not defined _ok (
-  echo   !cErr!Type a table name only - letters, digits, - and _, without dots.!c0!
-  goto :dt_rename
+  echo   !cErr!Type only the table name, without the catalog and the schema.!c0!
+  echo   !cErr!Use letters, digits, - and _ only. The name cannot start with -.!c0!
+  goto :dt_rename_ask
 )
 for %%c in (a b c d e f g h i j k l m n o p q r s t u v w x y z) do set "_in=!_in:%%c=%%c!"
 if "!_in!"=="!DR_OLD!" (
-  echo   !cErr!That is its name now - type another one.!c0!
-  goto :dt_rename
+  echo   !cErr!The table has this name now. Type a different name.!c0!
+  goto :dt_rename_ask
 )
 set "DR_NEW=!_in!"
 set "DR_SQL=ALTER TABLE `!DR_CAT!`.`!DR_SCH!`.`!DR_OLD!` RENAME TO `!DR_CAT!`.`!DR_SCH!`.`!DR_NEW!`"
-call :screen "Rename, then bring back !DU_NAME!"
+call :screen "Rename, then recover !DU_NAME!"
 echo(
-echo   The table that's there now becomes !cHead!!DR_CAT!.!DR_SCH!.!DR_NEW!!c0!.
-echo   The dropped one comes back as !cHead!!DU_NAME!!c0!, so jobs, queries and views that use that name
-echo   read the one that came back.
+echo   The table that is there now gets the name !cHead!!DR_CAT!.!DR_SCH!.!DR_NEW!!c0!.
+echo   The recovered table gets the name !cHead!!DU_NAME!!c0!.
+echo   Jobs, queries and views that use this name then read the recovered table.
 echo(
-echo   !cDim!This runs two statements on SQL warehouse !WH_NAME!:!c0!
+echo   !cDim!BrickBat runs two statements on the SQL warehouse !WH_NAME!:!c0!
 echo   !cDim!  !DR_SQL!!c0!
 echo   !cDim!  !DU_SQL!!c0!
-echo   Rename !DU_NAME! to !cHead!!DR_NEW!!c0!, then bring the dropped one back?
+echo   Rename !DU_NAME! to !cHead!!DR_NEW!!c0!, then recover the dropped table?
 call :confirm
 if not defined CONFIRMED goto :dt_show
 echo(
@@ -2472,7 +2679,7 @@ call :sql_run
 if errorlevel 1 (
   echo(
   echo   !cErr!!SQL_ERR!!c0!
-  echo   !cDim!Nothing was changed.!c0!
+  echo   !cDim!BrickBat did not change anything.!c0!
   call :pause_any
   goto :dt_show
 )
@@ -2481,13 +2688,15 @@ set "SQL_STMT=!DU_SQL!"
 call :sql_run
 if errorlevel 1 (
   echo(
-  echo   !cWarn!!DU_NAME! is now named !DR_CAT!.!DR_SCH!.!DR_NEW!, but the dropped one did not come back:!c0!
+  echo   !cWarn!BrickBat renamed !DU_NAME! to !DR_CAT!.!DR_SCH!.!DR_NEW!.!c0!
+  echo   !cWarn!BrickBat could not recover the dropped table:!c0!
   echo   !cErr!!SQL_ERR!!c0!
   goto :dt_rename_undo
 )
 set "DT_DONE_!DU_I!=1"
 echo(
-echo   !cOk!!DU_NAME! is back, and the table that was there is now !DR_CAT!.!DR_SCH!.!DR_NEW!.!c0!
+echo   !cOk!BrickBat recovered !DU_NAME!.!c0!
+echo   !cOk!The other table has the name !DR_CAT!.!DR_SCH!.!DR_NEW! now.!c0!
 :dt_undrop_done
 echo(
 echo   !cKey![O]!c0! Open !DU_NAME!     !cKey![B]!c0! Back to the dropped tables
@@ -2501,15 +2710,16 @@ goto :tp
 
 :dt_rename_undo
 echo(
-echo   !cKey![N]!c0! Give !DR_CAT!.!DR_SCH!.!DR_NEW! its old name back
-echo   !cKey![B]!c0! Back - it keeps the name !DR_NEW!
+echo   !cKey![N]!c0! Rename !DR_NEW! back to !DR_OLD!
+echo   !cKey![B]!c0! Back. The table keeps the name !DR_NEW!.
 echo(
 call :menu NB
 if not "!MENU_KEY!"=="N" goto :dt_show
 set "SQL_STMT=ALTER TABLE `!DR_CAT!`.`!DR_SCH!`.`!DR_NEW!` RENAME TO `!DR_CAT!`.`!DR_SCH!`.`!DR_OLD!`"
 echo(
-echo   !cDim!This runs !SQL_STMT! on SQL warehouse !WH_NAME!.!c0!
-echo   Give it its old name, !cHead!!DU_NAME!!c0!, back?
+echo   !cDim!BrickBat runs this statement on the SQL warehouse !WH_NAME!:!c0!
+echo   !cDim!  !SQL_STMT!!c0!
+echo   Rename the table back to !cHead!!DU_NAME!!c0!?
 call :confirm
 if not defined CONFIRMED goto :dt_show
 echo(
@@ -2519,9 +2729,9 @@ if errorlevel 1 set "_rf=1"
 echo(
 if defined _rf (
   echo   !cErr!!SQL_ERR!!c0!
-  echo   !cDim!It is still named !DR_CAT!.!DR_SCH!.!DR_NEW!.!c0!
+  echo   !cDim!The table still has the name !DR_CAT!.!DR_SCH!.!DR_NEW!.!c0!
 ) else (
-  echo   !cOk!It is named !DU_NAME! again.!c0!
+  echo   !cOk!The table has the name !DU_NAME! again.!c0!
 )
 call :pause_any
 goto :dt_show
@@ -2537,27 +2747,26 @@ if defined UD_SCH (
   set "UD_SQL=ALTER CATALOG `!UD_CAT!`"
   set "UD_WHO=own the catalog, or have MANAGE on it"
 )
-call :screen "How long dropped tables are kept in !UD_NAME!"
+call :screen "How long Databricks keeps dropped tables in !UD_NAME!"
 echo(
-echo   !cDim!Reading how long !UD_NAME! keeps dropped tables...!c0!
+echo   !cDim!BrickBat reads how long Databricks keeps dropped tables in !UD_NAME!.!c0!
 call :ud_now
-call :screen "How long dropped tables are kept in !UD_NAME!"
+call :screen "How long Databricks keeps dropped tables in !UD_NAME!"
 echo(
 call :ud_now_show
 echo(
-echo   For how many days can a managed table dropped in the !UD_KIND! !cHead!!UD_NAME!!c0! be brought back
-echo   with UNDROP TABLE? 7 to 30, or 0 to turn UNDROP off.
-if "!UD_KIND!"=="schema" echo   !cDim!A setting here wins over the one of the catalog !UD_CAT!.!c0!
-if "!UD_KIND!"=="catalog" echo   !cDim!Schemas in !UD_CAT! with a setting of their own keep theirs.!c0!
-echo   !cDim!It counts for tables and volumes dropped from now on - those dropped before keep the time they had.!c0!
+echo   Type the number of days that UNDROP TABLE can recover a dropped managed table
+echo   in the !UD_KIND! !cHead!!UD_NAME!!c0!. Type 7 to 30, or type 0 to turn UNDROP off.
+if "!UD_KIND!"=="schema" echo   !cDim!This setting has priority over the setting of the catalog !UD_CAT!.!c0!
+if "!UD_KIND!"=="catalog" echo   !cDim!If a schema in !UD_CAT! has its own setting, the schema keeps its setting.!c0!
+echo   !cDim!The setting applies only to the tables and volumes that users drop after the change.!c0!
 echo(
 :ud_ask
 set "_in="
 set /p "_in=!c0!   Days (blank = back): "
 if not defined _in goto :ud_back
 set "_in=!_in:"=!"
-if not defined _in goto :ud_back
-set "_in=!_in: =!"
+call :trim_var _in
 if not defined _in goto :ud_back
 set "_bad="
 call :only_digits _in
@@ -2578,19 +2787,20 @@ if errorlevel 1 goto :ud_back
 rem Turning it off is written 0 HOURS in the Databricks docs
 set "SQL_STMT=!UD_SQL! SET RETAIN DROPPED TO !UD_DAYS! DAYS"
 if "!UD_DAYS!"=="0" set "SQL_STMT=!UD_SQL! SET RETAIN DROPPED TO 0 HOURS"
-call :screen "How long dropped tables are kept in !UD_NAME!"
+call :screen "How long Databricks keeps dropped tables in !UD_NAME!"
 echo(
 if "!UD_DAYS!"=="0" (
-  echo   !cWarn!Tables and volumes dropped in !UD_NAME! from now on can't be brought back with UNDROP -!c0!
-  echo   !cWarn!their files are deleted within 48 hours.!c0!
+  echo   !cWarn!After this change, UNDROP cannot recover tables and volumes dropped in !UD_NAME!.!c0!
+  echo   !cWarn!Databricks deletes their files in 48 hours or less.!c0!
 ) else (
-  echo   Tables dropped in !UD_NAME! from now on can be brought back with UNDROP TABLE for !UD_DAYS! days.
+  echo   After this change, UNDROP TABLE can recover tables dropped in !UD_NAME! for !UD_DAYS! days.
 )
-echo   !cDim!Tables dropped before keep the time they had.!c0!
+echo   !cDim!Tables dropped before this change keep their old time.!c0!
 echo(
-echo   !cDim!This runs !SQL_STMT! on SQL warehouse !WH_NAME!.!c0!
-echo   !cDim!It needs you to !UD_WHO!.!c0!
-echo   !cDim!It is in public preview - where it isn't available yet, the warehouse answers with an error.!c0!
+echo   !cDim!BrickBat runs this statement on the SQL warehouse !WH_NAME!:!c0!
+echo   !cDim!  !SQL_STMT!!c0!
+echo   !cDim!To change this setting, you must !UD_WHO!.!c0!
+echo   !cDim!This is a public preview. If your workspace does not have it, the statement fails.!c0!
 if "!UD_DAYS!"=="0" (
   echo   Turn UNDROP off for !cHead!!UD_NAME!!c0!?
 ) else (
@@ -2605,11 +2815,11 @@ if errorlevel 1 set "_rf=1"
 echo(
 if defined _rf (
   echo   !cErr!!SQL_ERR!!c0!
-  echo   !cDim!Nothing was changed.!c0!
+  echo   !cDim!BrickBat did not change the setting.!c0!
 ) else if "!UD_DAYS!"=="0" (
-  echo   !cOk!UNDROP is off for tables dropped in !UD_NAME! from now on.!c0!
+  echo   !cOk!UNDROP is off for tables dropped in !UD_NAME! after this change.!c0!
 ) else (
-  echo   !cOk!Tables dropped in !UD_NAME! from now on can be brought back for !UD_DAYS! days.!c0!
+  echo   !cOk!Databricks keeps tables dropped in !UD_NAME! after this change for !UD_DAYS! days.!c0!
 )
 call :pause_any
 :ud_back
@@ -2622,7 +2832,7 @@ rem  DESCRIBE HISTORY for the last HISTORY_LIMIT versions
 call :can_history "!TI_TYPE!" "!TI_FMT!"
 if errorlevel 1 (
   echo(
-  echo   !cWarn!History is kept for Delta tables only - this is a !_why!.!c0!
+  echo   !cWarn!Only Delta tables have a history. This is a !_why!.!c0!
   call :pause_any
   goto :tp_show
 )
@@ -2631,7 +2841,8 @@ if errorlevel 1 goto :tp_show
 call :sql_name "!TI_NAME!"
 if errorlevel 1 (
   echo(
-  echo   !cErr!BrickBat reads the history of tables whose names use letters, digits, - and _ only.!c0!
+  echo   !cErr!BrickBat cannot read the history of this table.!c0!
+  echo   !cErr!The name must have letters, digits, - and _ only.!c0!
   call :pause_any
   goto :tp_show
 )
@@ -2639,7 +2850,7 @@ set "TH_Q=!_q!"
 set "TH_FILTER="
 call :screen "History of !TI_NAME!"
 echo(
-echo   !cDim!Reading the files and the last !HISTORY_LIMIT! versions on SQL warehouse !WH_NAME!...!c0!
+echo   !cDim!BrickBat reads the files and the last !HISTORY_LIMIT! versions on the SQL warehouse !WH_NAME!.!c0!
 set "TD_FILES="
 set "TD_SIZE="
 set "TD_MOD="
@@ -2659,7 +2870,7 @@ call :sql_run
 if errorlevel 1 (
   echo(
   echo   !cErr!!SQL_ERR!!c0!
-  echo   !cDim!Reading the history needs SELECT on the table and CAN USE on the warehouse.!c0!
+  echo   !cDim!To read the history, you must have SELECT on the table and CAN USE on the warehouse.!c0!
   call :pause_any
   goto :tp_show
 )
@@ -2681,11 +2892,12 @@ if defined TD_FILES (
 call :ret_cell "!TI_LOG!" 30 0
 set "_h1=!_cell!"
 call :ret_cell "!TI_DEL!" 7 0
-echo   !cDim!Retention    !c0!history !_h1!, deleted files !_cell!  !cDim!older versions leave the history, and!c0!
-echo   !cDim!             VACUUM deletes the files they used once those are older than the deleted-file retention!c0!
+echo   !cDim!Retention    !c0!history !_h1!, deleted files !_cell!
+echo   !cDim!             Versions older than the history retention leave the history.!c0!
+echo   !cDim!             VACUUM deletes unused files after the deleted-file retention.!c0!
 echo(
 if "!RR_N!"=="0" (
-  echo   !cDim!No versions in the history.!c0!
+  echo   !cDim!There are no versions in the history.!c0!
 ) else (
   echo    !cDim!Version  When, UTC         Operation                          By!c0!
   set "_shown=0"
@@ -2693,12 +2905,13 @@ if "!RR_N!"=="0" (
 )
 echo(
 if defined TH_FILTER (
-  echo   !cDim!Filter: operations containing !TH_FILTER!  -  !_shown! of the last !RR_N! versions shown!c0!
+  echo   !cDim!Filter: !TH_FILTER!   Shown: !_shown! of the last !RR_N! versions!c0!
 ) else (
-  echo   !cDim!The last !RR_N! versions, newest first. HISTORY_LIMIT at the top of brickbat.bat sets how many.!c0!
+  echo   !cDim!The last !RR_N! versions. The newest version is first.!c0!
+  echo   !cDim!HISTORY_LIMIT at the top of brickbat.bat sets how many.!c0!
 )
 echo(
-echo   !cKey![V]!c0! Everything about one version     !cKey![F]!c0! Filter by operation, like VACUUM
+echo   !cKey![V]!c0! Show the details of a version    !cKey![F]!c0! Filter by operation, for example VACUUM
 echo   !cKey![R]!c0! Read again                       !cKey![B]!c0! Back
 echo(
 call :menu VFRB
@@ -2710,13 +2923,15 @@ goto :tp_show
 :th_filter
 echo(
 echo   !cDim!For example VACUUM, OPTIMIZE, WRITE, MERGE, DELETE, UPDATE, TBLPROPERTIES or RESTORE.!c0!
+:th_filter_ask
 set "_in="
-set /p "_in=!c0!   Operation contains (blank = show every version): "
+set /p "_in=!c0!   Part of the operation name (blank = show all the versions): "
 if defined _in set "_in=!_in:"=!"
-if defined _in set "_in=!_in: =!"
-if defined _in (
-  call :bad_chars _in ""
-  if not errorlevel 1 set "_in="
+call :trim_var _in
+if defined _in call :bad_chars _in ""
+if defined _in if not errorlevel 1 (
+  echo   !cErr!Use letters, digits, . - and _ only. The text cannot start with -.!c0!
+  goto :th_filter_ask
 )
 set "TH_FILTER=!_in!"
 goto :th_show
@@ -2724,14 +2939,14 @@ goto :th_show
 :th_version
 set "_in="
 set /p "_in=!c0!   Version number (blank = back): "
+if defined _in set "_in=!_in:"=!"
+call :trim_var _in
 if not defined _in goto :th_show
-set "_in=!_in: =!"
 set "_row="
 for /l %%r in (1,1,!RR_N!) do for %%c in (!HX_version!) do if "!R_%%r_%%c!"=="!_in!" set "_row=%%r"
 if not defined _row (
-  echo   !cErr!Version !_in! is not among the last !RR_N! versions shown.!c0!
-  call :pause_any
-  goto :th_show
+  echo   !cErr!Version !_in! is not in the list. Type a version number from the list.!c0!
+  goto :th_version
 )
 call :screen "Version !_in! of !TI_NAME!"
 echo(
@@ -2760,7 +2975,7 @@ echo(
 echo   !cBrand!█ BRICKBAT!c0!  !cDim!·!c0!  !cHead!!_title!!c0!
 if defined SCR_PROF (
   echo   !cDim!profile !SCR_PROF!   !SCR_HOST!!c0!
-  if not "!SCR_PROF!"=="!DBX_PROFILE!" echo   !cWarn!Not your active profile !DBX_PROFILE! - changes on this page go to !SCR_PROF!.!c0!
+  if not "!SCR_PROF!"=="!DBX_PROFILE!" echo   !cWarn!Your active profile is !DBX_PROFILE!. The changes on this page go to !SCR_PROF!.!c0!
 ) else if defined DBX_PROFILE echo   !cDim!profile !DBX_PROFILE!   !DBX_HOST!!c0!
 set "SCR_PROF="
 echo   !cDim!──────────────────────────────────────────────────────────────────────────────!c0!
@@ -2768,13 +2983,16 @@ exit /b 0
 
 :status_panel
 echo(
-if defined OLD_CLI echo   !cWarn!Your Databricks CLI !CLI_VER! is old - logout and profile switching need v0.297 or newer. Update it under Info.!c0!
+if defined OLD_CLI (
+  echo   !cWarn!Your Databricks CLI !CLI_VER! is old. Update it under Info.!c0!
+  echo   !cWarn!Log out and Switch profile work only with v0.297 or newer.!c0!
+)
 if "!DBX_STATE!"=="ERR" (
-  echo   !cErr!Could not read your profiles.!c0! !DBX_ERR!
+  echo   !cErr!BrickBat could not read your profiles.!c0! !DBX_ERR!
   exit /b 0
 )
 if "!PF_N!"=="0" (
-  echo   !cWarn!No profiles yet.!c0! Press N to connect your first workspace.
+  echo   !cWarn!There are no profiles.!c0! Press N to connect your first workspace.
   exit /b 0
 )
 set "_tag="
@@ -2784,10 +3002,14 @@ echo   !cDim!Workspace  !c0!!DBX_HOST!
 if "!DBX_STATE!"=="IN" (
   echo   !cDim!Status     !c0!!cOk!● Logged in!c0! as !cHead!!DBX_USER!!c0!
 ) else (
-  echo   !cDim!Status     !c0!!cErr!● Not logged in!c0!  !cDim!no login yet, it expired, or the workspace is unreachable - VPN?!c0!
+  echo   !cDim!Status     !c0!!cErr!● Not logged in!c0!
+  echo   !cDim!           There is no login, or it expired. Or BrickBat cannot connect to the workspace.!c0!
 )
-if defined ENV_AUTH echo   !cWarn!Note:!c0! !cDim!BrickBat ignores!ENV_AUTH! set in Windows and uses the profile shown.!c0!
-if defined DATABRICKS_CONFIG_PROFILE if not "!DATABRICKS_CONFIG_PROFILE!"=="!DBX_PROFILE!" echo   !cWarn!Note:!c0! !cDim!DATABRICKS_CONFIG_PROFILE=!DATABRICKS_CONFIG_PROFILE! is set in Windows and overrides the default for plain databricks commands.!c0!
+if defined ENV_AUTH echo   !cWarn!Note:!c0! !cDim!BrickBat does not use!ENV_AUTH! from Windows. It uses the profile above.!c0!
+if defined DATABRICKS_CONFIG_PROFILE if not "!DATABRICKS_CONFIG_PROFILE!"=="!DBX_PROFILE!" (
+  echo   !cWarn!Note:!c0! !cDim!Windows has DATABRICKS_CONFIG_PROFILE=!DATABRICKS_CONFIG_PROFILE!.!c0!
+  echo   !cDim!      databricks commands without -p use that profile, not the CLI default.!c0!
+)
 echo(
 echo   !cDim!ENVIRONMENTS!c0!
 for /l %%i in (1,1,!PF_N!) do call :print_profile_row %%i
@@ -2983,7 +3205,7 @@ exit /b 0
 rem %1 = profile index. errorlevel 0 when secrets can be read there
 if "!PF_KIND_%~1!"=="account" exit /b 1
 if "!PF_VALID_%~1!"=="true" exit /b 0
-echo   !cDim!!PF_NAME_%~1! - skipped, not logged in!c0!
+echo   !cDim!!PF_NAME_%~1!: not logged in. BrickBat does not read this environment.!c0!
 exit /b 1
 
 rem ============================================================================
@@ -3107,7 +3329,7 @@ set "_p=!PF_NAME_%~1!"
 call :load_scopes "!_p!"
 if errorlevel 1 (
   call :first_err _e
-  echo   !cErr!!_p! - !_e!!c0!
+  echo   !cErr!!_p!: !_e!!c0!
   exit /b 0
 )
 call :write_names SC
@@ -3119,7 +3341,7 @@ for /f "usebackq tokens=1 delims=:" %%n in ("%HITF%") do (
   set "L_SCOPE_!L_N!=!SC_NAME_%%n!"
   set "L_TYPE_!L_N!=!SC_TYPE_%%n!"
 )
-echo   !_p! - !_hits! of !SC_N! scopes match
+echo   !_p!: !_hits! of !SC_N! scopes match
 exit /b 0
 
 :list_visible
@@ -3179,13 +3401,14 @@ if defined L_ONE (
 exit /b 0
 
 :print_secrets
-rem ROW_IND = indent before each row, ROW_KEYNUM = number keys by _CK_<key> instead of 1, 2, 3
+rem ROW_IND = indent before each row, ROW_KEYNUM = number secrets by _CK_<SE_CK_i> instead of
+rem 1, 2, 3
 if defined SE_ERR (
   echo   !ROW_IND!!cErr!  !SE_ERR!!c0!
   exit /b 0
 )
 if "!SE_N!"=="0" (
-  echo   !ROW_IND!!cDim!  No secrets in this scope yet.!c0!
+  echo   !ROW_IND!!cDim!  This scope has no secrets.!c0!
   exit /b 0
 )
 for /l %%i in (1,1,!SE_N!) do call :print_secret_row %%i
@@ -3194,7 +3417,7 @@ exit /b 0
 :print_secret_row
 call :ms_to_date "!SE_TS_%~1!"
 set "_num=    %~1"
-if defined ROW_KEYNUM for /f "delims=" %%n in ("!SE_NAME_%~1!") do set "_num=    !_CK_%%n!"
+if defined ROW_KEYNUM for /f "delims=" %%n in ("!SE_CK_%~1!") do set "_num=    !_CK_%%n!"
 set "_nm=!SE_NAME_%~1!"
 call :pad _nm 44
 echo  !ROW_IND!!cKey!!_num:~-4!!c0!  !_nm! !cDim!!_date!!c0!
@@ -3205,14 +3428,14 @@ rem ROW_IND = indent before each row, ROW_NONUM = rows without numbers
 if defined AC_ERR (
   echo   !ROW_IND!!cWarn!  !AC_ERR!!c0!
   if "!AC_ERR:does not exist=!"=="!AC_ERR!" (
-    echo   !ROW_IND!!cDim!  Seeing and changing access needs MANAGE on the scope.!c0!
+    echo   !ROW_IND!!cDim!  To read or change the access, you must have MANAGE in this scope.!c0!
   ) else if defined SP_FAV (
     echo   !cDim!  Press S to remove it from your favourites.!c0!
   )
   exit /b 0
 )
 if "!AC_N!"=="0" (
-  echo   !ROW_IND!!cDim!  No access entries.!c0!
+  echo   !ROW_IND!!cDim!  This scope has no access entries.!c0!
   exit /b 0
 )
 for /l %%i in (1,1,!AC_N!) do call :print_acl_row %%i
@@ -3255,6 +3478,18 @@ rem from a copy, so no character in the value can be read as a FOR option or ski
 set "_nd=!%~1!"
 for %%d in (0 1 2 3 4 5 6 7 8 9) do if defined _nd set "_nd=!_nd:%%d=!"
 if defined _nd exit /b 1
+exit /b 0
+
+:has_star
+rem %1 = variable name. errorlevel 0 when its value has a *
+if not defined %~1 exit /b 1
+for /f "delims=*" %%x in ("!%~1!") do if "%%x"=="!%~1!" exit /b 1
+exit /b 0
+
+:upper
+rem %1 = variable name, not empty -> its value in capital letters. The replace of !x:a=A! is
+rem not case-sensitive, so each small letter becomes the capital letter
+for %%u in (A B C D E F G H I J K L M N O P Q R S T U V W X Y Z) do set "%~1=!%~1:%%u=%%u!"
 exit /b 0
 
 :is_guid
@@ -3320,7 +3555,7 @@ if defined L_ONE (
 )
 set /a _done+=1
 if defined ESC (
-  <nul set /p "=!ESC![1G!ESC![K   Checking !_done! of !V_N!:  !_p!  !_sc!"
+  <nul set /p "=!ESC![1G!ESC![K   Scope !_done! of !V_N!:  !_p!  !_sc!"
 ) else (
   <nul set /p "=."
 )
@@ -3388,7 +3623,7 @@ call :host_seen %~1
 if not errorlevel 1 exit /b 0
 set "_p=!PF_NAME_%~1!"
 if defined ESC (
-  >con <nul set /p "=!ESC![1G!ESC![K   !cDim!Reading !_p!...!c0!"
+  >con <nul set /p "=!ESC![1G!ESC![K   !cDim!BrickBat reads !_p!.!c0!"
 ) else >con <nul set /p "=."
 echo   !cHead!!_p!!c0!  !cDim!!PF_HOST_%~1!!c0!
 call :load_scopes "!_p!"
@@ -3401,7 +3636,7 @@ if errorlevel 1 (
 set "_matches="
 for /l %%i in (1,1,!SC_N!) do if defined _C_!SC_NAME_%%i! set "_matches=!_matches! %%i"
 if defined _matches goto :compare_env_found
-echo   !cDim!  No matching scope here.!c0!
+echo   !cDim!  This environment has no scope with this name.!c0!
 echo(
 exit /b 0
 :compare_env_found
@@ -3410,33 +3645,123 @@ exit /b 0
 
 :compare_show
 rem %1 = the scope's number in SC of environment _p. Adds it to the L list and shows it with
-rem its keys, numbered the same in every environment, and its access - two calls
+rem its secrets, numbered the same in every environment, and its access - two calls.
+rem L_ENV_n = the environment word in the scope name. Secret names that are different only
+rem in that word get the same number: token_dev in dev and token_qa in qa are token_*
 set /a L_N+=1
 set "L_PROF_!L_N!=!_p!"
 set "L_SCOPE_!L_N!=!SC_NAME_%~1!"
 set "L_TYPE_!L_N!=!SC_TYPE_%~1!"
-set "_num=    !L_N!"
-set "_ty="
-if /i "!SC_TYPE_%~1!"=="AZURE_KEYVAULT" set "_ty=  !cDim!Azure Key Vault!c0!"
-echo  !cKey!!_num:~-4!!c0!  !cHead!!SC_NAME_%~1!!c0!!_ty!
+set "_ew="
+if defined CMP_PAT for /f "delims=" %%s in ("!SC_NAME_%~1!") do set "_ew=!_EW_%%s!"
+set "L_ENV_!L_N!=!_ew!"
+call :scope_head !L_N! "!SC_NAME_%~1!" "!SC_TYPE_%~1!"
 call :load_secrets "!_p!" "!SC_NAME_%~1!"
-for /l %%k in (1,1,!SE_N!) do if not defined _CK_!SE_NAME_%%k! (
-  set /a CK_N+=1
-  set "CK_NAME_!CK_N!=!SE_NAME_%%k!"
-  set "_CK_!SE_NAME_%%k!=!CK_N!"
+call :env_patterns "!_ew!"
+for /l %%k in (1,1,!SE_N!) do for /f "delims=" %%c in ("!SE_CK_%%k!") do (
+  if not defined _CK_%%c (
+    set /a CK_N+=1
+    set "CK_NAME_!CK_N!=%%c"
+    set "_CK_%%c=!CK_N!"
+  )
 )
-set "ROW_IND=      "
-echo   !cDim!      Keys!c0!
 set "ROW_KEYNUM=1"
-call :print_secrets
+call :scope_parts "!_p!" "!SC_NAME_%~1!"
 set "ROW_KEYNUM="
-call :load_acls "!_p!" "!SC_NAME_%~1!"
+exit /b 0
+
+:scope_head
+rem %1 = number, %2 = scope name, %3 = scope type. The scope's row
+set "_num=    %~1"
+set "_ty="
+if /i "%~3"=="AZURE_KEYVAULT" set "_ty=  !cDim!Azure Key Vault!c0!"
+echo  !cKey!!_num:~-4!!c0!  !cHead!%~2!c0!!_ty!
+exit /b 0
+
+:scope_parts
+rem %1 = profile, %2 = scope, after load_secrets. Shows its secrets, then reads and shows its
+rem access - one call
+set "ROW_IND=      "
+echo   !cDim!      Secrets!c0!
+call :print_secrets
+call :load_acls "%~1" "%~2"
 echo   !cDim!      Access!c0!
 set "ROW_NONUM=1"
 call :print_acls
 set "ROW_NONUM="
 set "ROW_IND="
 echo(
+exit /b 0
+
+:env_patterns
+rem %1 = the environment word of the scope, after load_secrets -> SE_CK_i = the secret name
+rem with that word as *, or the name itself when it has no such word or is only that word
+for /l %%k in (1,1,!SE_N!) do set "SE_CK_%%k=!SE_NAME_%%k!"
+if "%~1"=="" exit /b 0
+for /l %%k in (1,1,!SE_N!) do (
+  set "_es=.!SE_NAME_%%k!."
+  for %%p in (1 2) do for %%l in (. _ -) do for %%r in (. _ -) do set "_es=!_es:%%l%~1%%r=%%l*%%r!"
+  if not "!_es!"==".*." set "SE_CK_%%k=!_es:~1,-1!"
+)
+exit /b 0
+
+:key_env_word
+rem Has KEY the environment word of a scope in the L list? -> _kw = that word, _kp = KEY with
+rem the word as *. Else _kw is empty
+set "_kw="
+set "_kp="
+for /l %%i in (1,1,!L_N!) do if not defined _kw if defined L_ENV_%%i call :key_env_try "!L_ENV_%%i!"
+exit /b 0
+
+:key_env_try
+rem %1 = an environment word
+set "_ks=.!KEY!."
+for %%p in (1 2) do for %%l in (. _ -) do for %%r in (. _ -) do set "_ks=!_ks:%%l%~1%%r=%%l*%%r!"
+if "!_ks!"==".!KEY!." exit /b 0
+if "!_ks!"==".*." exit /b 0
+set "_kw=%~1"
+set "_kp=!_ks:~1,-1!"
+exit /b 0
+
+:pat_words
+rem CMP_PAT = the scope name with * for the environment word -> _EW_<scope name> = the word,
+rem for each word in ENV_WORDS. No CLI calls
+for %%n in (!EW_LIST!) do set "_EW_%%n="
+set "EW_LIST="
+if not defined CMP_PAT exit /b 0
+for %%w in (!ENV_WORDS!) do (
+  call :fill_pat "!CMP_PAT!" %%w
+  if not defined _EW_!_fp! (
+    set "_EW_!_fp!=%%w"
+    set "EW_LIST=!EW_LIST! !_fp!"
+  )
+)
+exit /b 0
+
+:fill_pat
+rem %1 = a name with * for the environment word, %2 = a word -> _fp = the name with the word
+rem in place of *. When the name has no small letters, the word is in capitals too
+set "_fw=%~2"
+set "_fu=%~1"
+call :upper _fu
+if "!_fu!"=="%~1" call :upper _fw
+rem # on each side, so a * at the start or end is not lost
+set "_fr=#%~1#"
+set "_fp="
+:fill_pat_loop
+set "_fa="
+set "_fb="
+for /f "tokens=1,* delims=*" %%a in ("!_fr!") do (
+  set "_fa=%%a"
+  set "_fb=%%b"
+)
+set "_fp=!_fp!!_fa!"
+if defined _fb (
+  set "_fp=!_fp!!_fw!"
+  set "_fr=!_fb!"
+  goto :fill_pat_loop
+)
+set "_fp=!_fp:~1,-1!"
 exit /b 0
 
 :scope_variants
@@ -3520,11 +3845,11 @@ exit /b 0
 rem %1 = CA or SH, %2 = what the list holds. How many are shown, under the filter
 echo(
 if defined %~1_FILTER (
-  echo   !cDim!Filter: !%~1_FILTER!  -  !%~1_M! of !%~1_N! %~2 shown!c0!
+  echo   !cDim!Filter: !%~1_FILTER!   Shown: !%~1_M! of !%~1_N! %~2!c0!
 ) else (
   echo   !cDim!!%~1_N! %~2!c0!
 )
-if "!%~1_M!"=="0" echo   !cDim!No names contain !%~1_FILTER!.!c0!
+if "!%~1_M!"=="0" echo   !cDim!No name in this list has !%~1_FILTER! in it.!c0!
 echo(
 exit /b 0
 
@@ -3533,8 +3858,9 @@ rem %1 = CA or SH, %2 = what to ask for. A number opens that entry, other text f
 rem names, and a filter with one match opens it -> PF_DO = open with PICK, show or back
 set "PF_DO=back"
 set "PICK="
+:pick_or_filter_ask
 set "_in="
-set /p "_in=!c0!   %~2 number, or part of a name to search (* = all, blank = back): "
+set /p "_in=!c0!   %~2 number, or part of the name to find it (* = show all, blank = back): "
 if not defined _in exit /b 0
 set "_in=!_in:"=!"
 call :trim_var _in
@@ -3552,9 +3878,9 @@ if defined PICK (
 )
 call :bad_chars _in ""
 if not errorlevel 1 (
-  echo   !cErr!Search with letters, digits, - _ and . only.!c0!
-  call :pause_any
-  exit /b 0
+  echo   !cErr!Use letters, digits, . - and _ only. The text cannot start with -.!c0!
+  set "PF_DO=back"
+  goto :pick_or_filter_ask
 )
 set "%~1_FILTER=!_in!"
 call :match_list %~1
@@ -3675,13 +4001,13 @@ set "DBX_ARGS=tables list-summaries "!_c!" --table-name-pattern "!_pat!" -p "!DB
 call :dbx_args
 if not "!DBX_RC!"=="0" (
   call :first_err _e
-  echo   !cDim!!_c! - skipped: !_e!!c0!
+  echo   !cDim!!_c!: not read. !_e!!c0!
   exit /b 0
 )
 set "_before=!TL_N!"
 call :parse_tables
 set /a _hits=TL_N-_before
-echo   !_c! - !_hits! found
+echo   !_c!: !_hits! found
 exit /b 0
 
 :parse_tables
@@ -3792,7 +4118,7 @@ rem %1 = list entry. Reads that table when its retention is not known yet - one 
 if defined TL_KNOWN_%~1 exit /b 0
 set "TI_ERR="
 if defined _prog set /a _done+=1
-if defined _prog if defined ESC <nul set /p "=!ESC![1G!ESC![K   Reading !_done!: !TL_NAME_%~1!"
+if defined _prog if defined ESC <nul set /p "=!ESC![1G!ESC![K   Table !_done!: !TL_NAME_%~1!"
 if defined _prog if not defined ESC <nul set /p "=."
 call :load_table "!TL_NAME_%~1!"
 if errorlevel 1 (
@@ -3838,43 +4164,64 @@ if "!_why!"=="streaming table" exit /b 0
 exit /b 1
 
 :tl_pick
-rem Asks for numbers from the list shown -> T_N and T_E_i, the entry numbers, leaving out
-rem what can't get retention. errorlevel 1 = back
+rem Asks for numbers from the list shown -> T_N and T_E_i, the entry numbers, and T_NS, the
+rem count as text: 1 table or 3 tables. Leaves out what cannot get a retention. errorlevel 1 = back
 set "_vis= "
-for /f "usebackq delims=" %%n in ("%VISF%") do set "_vis=!_vis!%%n "
+set "_ex="
+set "_exn=0"
+for /f "usebackq delims=" %%n in ("%VISF%") do (
+  set "_vis=!_vis!%%n "
+  if !_exn! lss 2 set "_ex=!_ex! %%n"
+  set /a _exn+=1
+)
+echo   Type the numbers of the tables, with a space between them. For example:!_ex!
+echo   Type A for all the tables.
 :tl_pick_ask
 set "_in="
-set /p "_in=!c0!   Table numbers from the list, separated by spaces (A = all, blank = back): "
+set /p "_in=!c0!   Table numbers (blank = back): "
 if not defined _in exit /b 1
 set "_in=!_in:"=!"
 call :trim_var _in
 if not defined _in exit /b 1
 if /i "!_in!"=="A" set "_in=!_vis!"
 for /f "eol=, delims=0123456789, " %%x in ("!_in!") do (
-  echo   !cErr!Type numbers from the list, like 3 6 8, or A for all.!c0!
+  echo   !cErr!Type only table numbers from the list, or A for all.!c0!
   goto :tl_pick_ask
 )
 set "T_N=0"
 set "_bad="
-set "_left=0"
+set "_left="
+set "_leftn=0"
 for %%t in (!_in!) do (
   if "!_vis: %%t =!"=="!_vis!" (set "_bad=!_bad! %%t") else call :tl_pick_add %%t
 )
 for /l %%i in (1,1,!T_N!) do set "T_IN_!T_E_%%i!="
 if defined _bad (
-  echo   !cErr!Not in the list:!_bad!!c0!
+  echo   !cErr!These numbers are not in the list:!_bad!!c0!
   goto :tl_pick_ask
 )
-if not "!_left!"=="0" echo   !cDim!Left out !_left! - views, pipeline tables and tables that are not Delta.!c0!
-if "!T_N!"=="0" goto :tl_pick_ask
+if defined _left (
+  if not "!_left:~18!"=="" set "_left= !_leftn! tables"
+  echo   !cDim!BrickBat does not change views, pipeline tables and tables that are not Delta:!_left!!c0!
+)
+if "!T_N!"=="0" (
+  echo   !cErr!Type the numbers of Delta tables.!c0!
+  goto :tl_pick_ask
+)
+set "T_NS=!T_N! tables"
+if "!T_N!"=="1" set "T_NS=1 table"
 exit /b 0
 
 :tl_pick_add
-rem %1 = list entry number. Adds it to T_E_i once
+rem %1 = list entry number. Adds it to T_E_i once, or to _left once
 if defined T_IN_%~1 exit /b 0
 call :tl_alterable %~1
 if errorlevel 1 (
-  set /a _left+=1
+  set "_lx=!_left! "
+  if "!_lx: %~1 =!"=="!_lx!" (
+    set "_left=!_left! %~1"
+    set /a _leftn+=1
+  )
   exit /b 0
 )
 set "T_IN_%~1=1"
@@ -3960,16 +4307,20 @@ rem  delta.deletedFileRetentionDuration: how long VACUUM keeps data files the
 rem    table no longer uses. Default interval 7 days.
 rem ============================================================================
 :ask_retention
-rem -> R_LOG and R_DEL: a number of days, D for the default, or empty to keep. errorlevel 1 = back
-echo   !cDim!History is how far back time travel and DESCRIBE HISTORY reach. Deleted files is how!c0!
-echo   !cDim!long VACUUM keeps files the table no longer uses. Defaults: 30 and 7 days. Time travel!c0!
-echo   !cDim!needs both the history and the files, so it reaches back as far as the shorter one.!c0!
-echo(
+rem %1 = steps: show the step labels, for many tables. -> R_LOG and R_DEL: a number of days,
+rem D for the default, or empty to keep. errorlevel 1 = back
+if "%~1"=="steps" echo   !cHead!Step 1 of 3: History!c0!
+echo   Time travel and DESCRIBE HISTORY go back this number of days. The default is 30 days.
 :ask_ret_log
 set "R_LOG="
 set /p "R_LOG=!c0!   History in days (blank = keep, D = default): "
 call :ret_input R_LOG
 if errorlevel 1 goto :ask_ret_log
+echo(
+if "%~1"=="steps" echo   !cHead!Step 2 of 3: Deleted files!c0!
+echo   VACUUM keeps the files that a table does not use for this number of days. The default is 7 days.
+echo   Time travel uses the history and these files. The shorter of the two sets its limit.
+if not defined R_LOG echo   !cDim!The history does not change. If you leave this blank too, BrickBat goes back.!c0!
 :ask_ret_del
 set "R_DEL="
 set /p "R_DEL=!c0!   Deleted files in days (blank = keep, D = default): "
@@ -4096,8 +4447,11 @@ call :ret_days "!_nl!" 30
 set "_wl=!_rd!"
 call :ret_days "!_nd!" 7
 set "_wd=!_rd!"
-if defined _wd if !_wd! lss 7 echo %~1  !cWarn!Deleted files kept under 7 days: VACUUM can delete files that long queries or slow writers still read.!c0!
-if defined _wl if defined _wd if !_wl! lss !_wd! echo %~1  !cWarn!The history is shorter than the deleted files - time travel reaches back only !_wl! days.!c0!
+if defined _wd if !_wd! lss 7 (
+  echo %~1  !cWarn!A deleted-file retention of less than 7 days is a risk.!c0!
+  echo %~1  !cWarn!VACUUM can delete files that a long query or a slow write still uses.!c0!
+)
+if defined _wl if defined _wd if !_wl! lss !_wd! echo %~1  !cWarn!The history is shorter than the deleted files. Time travel goes back only !_wl! days.!c0!
 exit /b 0
 
 :ret_apply
@@ -4105,7 +4459,7 @@ rem %1 = full table name, _set and _unset from :ret_plan -> _rc 0 when done, els
 set "_rc=1"
 call :sql_name "%~1"
 if errorlevel 1 (
-  set "SQL_ERR=BrickBat changes tables whose names use letters, digits, - and _ only."
+  set "SQL_ERR=BrickBat cannot change this table. The name must have letters, digits, - and _ only."
   exit /b 1
 )
 if defined _set (
@@ -4150,7 +4504,7 @@ exit /b
 rem Lists the SQL warehouses - one call - and remembers the one picked. errorlevel 1 = none
 call :screen "SQL warehouse"
 echo(
-echo   !cDim!Loading SQL warehouses...!c0!
+echo   !cDim!BrickBat reads the SQL warehouses.!c0!
 call :dbx warehouses list -p "!DBX_PROFILE!" -o json
 if not "!DBX_RC!"=="0" (
   echo(
@@ -4187,12 +4541,13 @@ for /f "usebackq tokens=1,* delims=:" %%a in ("%OUTF%") do (
 call :screen "SQL warehouse"
 echo(
 if "!WL_N!"=="0" (
-  echo   No SQL warehouses you can use here. Ask for CAN USE on one, or create one in the workspace.
+  echo   There is no SQL warehouse that you can use.
+  echo   Ask for CAN USE on a warehouse, or create a warehouse in the workspace.
   call :pause_any
   exit /b 1
 )
-echo   Changes and the history run as SQL on the warehouse you pick.
-echo   !cDim!A stopped warehouse starts for them, and stops again after its auto-stop time.!c0!
+echo   Select a SQL warehouse. BrickBat uses it to make changes and to read the history.
+echo   !cDim!If the warehouse is stopped, it starts. It stops again after its auto-stop time.!c0!
 echo(
 for /l %%i in (1,1,!WL_N!) do call :wl_row %%i
 echo(
@@ -4264,21 +4619,21 @@ if "!SQL_STATE!"=="SUCCEEDED" exit /b 0
 if "!SQL_STATE!"=="PENDING" goto :sql_run_more
 if "!SQL_STATE!"=="RUNNING" goto :sql_run_more
 if not defined SQL_ERR set "SQL_ERR=The statement ended as !SQL_STATE!."
-if not defined SQL_STATE set "SQL_ERR=The SQL warehouse gave an answer BrickBat does not understand."
+if not defined SQL_STATE set "SQL_ERR=BrickBat does not understand the answer from the SQL warehouse."
 exit /b 1
 :sql_run_more
 if not defined SQL_ID (
-  set "SQL_ERR=The SQL warehouse gave no statement id to wait for."
+  set "SQL_ERR=The SQL warehouse did not give a statement ID. BrickBat cannot wait for the result."
   exit /b 1
 )
 set /a _tries+=1
 if !_tries! gtr 100 (
   set "DBX_ARGS=api post /api/2.0/sql/statements/!SQL_ID!/cancel -p "!DBX_PROFILE!""
   call :dbx_args
-  set "SQL_ERR=The warehouse did not finish within five minutes, so BrickBat cancelled the statement."
+  set "SQL_ERR=The warehouse did not finish in 5 minutes. BrickBat cancelled the statement."
   exit /b 1
 )
-if "!_tries!"=="1" echo   !cDim!The warehouse is starting or busy - waiting for it, up to five minutes...!c0!
+if "!_tries!"=="1" echo   !cDim!The warehouse is not ready. BrickBat waits for it for a maximum of 5 minutes.!c0!
 ping -n 4 127.0.0.1 >nul 2>&1
 set "DBX_ARGS=api get /api/2.0/sql/statements/!SQL_ID! -p "!DBX_PROFILE!""
 call :dbx_args
@@ -4287,7 +4642,7 @@ call :sql_parse
 goto :sql_run_wait
 :sql_run_failed
 call :first_err SQL_ERR
-if not "!SQL_ERR:arehouse=!"=="!SQL_ERR!" set "SQL_ERR=!SQL_ERR!  Press W in Tables to pick another warehouse."
+if not "!SQL_ERR:arehouse=!"=="!SQL_ERR!" set "SQL_ERR=!SQL_ERR!  To select a different warehouse, press W in Tables."
 exit /b 1
 
 :sql_parse
@@ -4516,7 +4871,7 @@ call :dt_when "!DT_AT_%_i%!"
 set "_w=!_when!"
 set "_wc="
 if defined DT_DONE_%_i% (
-  set "_w=brought back"
+  set "_w=recovered"
   set "_wc=!cOk!"
 )
 call :pad _w 16
@@ -4607,13 +4962,13 @@ exit /b 0
 :ud_now_show
 rem The line with how long UD_NAME keeps dropped tables now, from :ud_now
 if "!UD_WHY!"=="old" (
-  echo   !cDim!Databricks keeps them 7 days unless someone changed it. Databricks CLI v1.5.0 or newer!c0!
-  echo   !cDim!shows the setting here - update it under Info.!c0!
+  echo   !cDim!By default, Databricks keeps dropped tables for 7 days.!c0!
+  echo   !cDim!To see the setting here, you must have Databricks CLI v1.5.0 or newer. Update it under Info.!c0!
   exit /b 0
 )
 if not defined UD_FROM (
   call :first_err _e
-  echo   !cDim!Databricks keeps them 7 days unless someone changed it - BrickBat could not read the setting:!c0!
+  echo   !cDim!By default, Databricks keeps dropped tables for 7 days. BrickBat could not read the setting:!c0!
   echo   !cErr!!_e!!c0!
   exit /b 0
 )
@@ -4621,7 +4976,8 @@ set "_on=, the default"
 if "!UD_FROM!"=="schema" set "_on=, set on the schema !UD_CAT!.!UD_SCH!"
 if "!UD_FROM!"=="catalog" set "_on=, set on the catalog !UD_CAT!"
 if "!UD_H!"=="0" (
-  echo   Now: !cWarn!off!c0!!_on! - UNDROP can't bring back tables dropped here.
+  echo   Now: !cWarn!off!c0!!_on!.
+  echo   UNDROP cannot recover the tables that users drop here.
   exit /b 0
 )
 set /a "_d=UD_H/24, _m=UD_H%%24"
@@ -4809,11 +5165,13 @@ rem Clears stray keys and says how to paste. _flush = leftover keys from a paste
 rem breaks can be dropped after each value - not where PowerShell is blocked
 set "_flush=1"
 powershell -NoProfile -NonInteractive -Command "$Host.UI.RawUI.FlushInputBuffer()" >nul 2>&1 || set "_flush="
-echo   !cDim!You are asked for the value now, hidden. Paste with right-click or Ctrl+V, then press Enter.!c0!
+echo   !cDim!Type or paste the value, then press Enter. To paste, right-click or press Ctrl+V.!c0!
+echo   !cDim!BrickBat does not show the value.!c0!
 if defined _flush (
-  echo   !cDim!One line only. For a value with line breaks, use F instead.!c0!
+  echo   !cDim!Type one line only. For a value with line breaks, use F.!c0!
 ) else (
-  echo   !cWarn!One line only. A paste with line breaks would leave the rest as keystrokes for the next prompts here - use F for those.!c0!
+  echo   !cWarn!Type one line only. For a value with line breaks, use F.!c0!
+  echo   !cWarn!If you paste more lines, BrickBat uses them as answers to the next prompts.!c0!
 )
 exit /b 0
 
@@ -4834,7 +5192,7 @@ set "BB_SCOPE="
 set "BB_KEY="
 set "BB_PROF="
 if "!_rc!"=="90" goto :put_typed_cli
-if "!_rc!"=="91" echo   !cWarn!Nothing was typed.!c0!
+if "!_rc!"=="91" echo   !cWarn!You did not type a value.!c0!
 goto :put_typed_flush
 :put_typed_cli
 rem Where PowerShell is blocked, the CLI asks for the value itself. It hides the value only
@@ -4861,33 +5219,37 @@ exit /b 0
 
 :ask_value_file
 rem Asks for the file that holds the value and checks it -> VFILE. errorlevel 1 = back
-echo   !cDim!The file is sent exactly as saved, so a line break at the end becomes part of the secret.!c0!
+echo   Type the path to the file, or drag the file into this window.
+echo   !cDim!BrickBat sends the file as it is. A line break at the end becomes part of the secret.!c0!
+:ask_value_file_ask
 set "VFILE="
-set /p "VFILE=!c0!   Path to the file - you can drag the file into this window: "
+set /p "VFILE=!c0!   File path (blank = back): "
 if not defined VFILE exit /b 1
 set "VFILE=!VFILE:"=!"
 call :trim_var VFILE
 if not defined VFILE exit /b 1
 if not exist "!VFILE!" (
-  echo   !cErr!File not found: !VFILE!!c0!
-  call :pause_any
-  exit /b 1
+  echo   !cErr!BrickBat cannot find this file: !VFILE!!c0!
+  goto :ask_value_file_ask
 )
 if exist "!VFILE!\" (
-  echo   !cErr!That is a folder, not a file: !VFILE!!c0!
-  call :pause_any
-  exit /b 1
+  echo   !cErr!This is a folder, not a file: !VFILE!!c0!
+  goto :ask_value_file_ask
 )
 rem Check the bytes in memory, without showing them. The path reaches PowerShell through
 rem the environment, so no part of it is read as code.
 set "_vf="
 for /f %%r in ('powershell -NoProfile -NonInteractive -Command "$ErrorActionPreference='Stop';$b=[IO.File]::ReadAllBytes($env:VFILE);$n=$b.Length;$f='.';if($n -eq 0){$f+='E'};if($n -ge 2 -and $b[0]+$b[1] -eq 509){$f+='U'};if($n -ge 3 -and $b[0] -eq 239 -and $b[1] -eq 187 -and $b[2] -eq 191){$f+='B'};if($n -gt 0 -and $b[$n-1] -eq 10){$f+='N'};$f" 2^>nul') do set "_vf=%%r"
-if not defined _vf echo   !cDim!BrickBat could not check this file - make sure it has no line break at the end.!c0!
+if not defined _vf echo   !cDim!BrickBat cannot check this file. Make sure that it has no line break at the end.!c0!
 if defined _vf if not "!_vf!"=="." (
   if not "!_vf:E=!"=="!_vf!" echo   !cWarn!The file is empty.!c0!
-  if not "!_vf:U=!"=="!_vf!" echo   !cWarn!The file is UTF-16 - save it as UTF-8 first, or the secret is stored as UTF-16.!c0!
-  if not "!_vf:B=!"=="!_vf!" echo   !cWarn!The file starts with a byte-order mark - it becomes part of the secret.!c0!
-  if not "!_vf:N=!"=="!_vf!" echo   !cWarn!The file ends with a line break - it becomes part of the secret. Fine for JSON or PEM, wrong for a password or token.!c0!
+  if not "!_vf:U=!"=="!_vf!" echo   !cWarn!The file is UTF-16. Save it as UTF-8, or the secret is UTF-16 too.!c0!
+  if not "!_vf:B=!"=="!_vf!" echo   !cWarn!The file starts with a byte-order mark. The mark becomes part of the secret.!c0!
+  if not "!_vf:N=!"=="!_vf!" (
+    echo   !cWarn!The file ends with a line break. The line break becomes part of the secret.!c0!
+    echo   !cWarn!This is correct for JSON or PEM, but not for a password or a token.!c0!
+  )
+  echo   Use this file?
   call :confirm
   if not defined CONFIRMED exit /b 1
 )
@@ -4904,6 +5266,20 @@ for /l %%i in (1,1,!AC_N!) do (
 )
 exit /b 0
 
+:acl_warn
+rem %1 = indent. PRIN, PERM, and _cur and _mg from :acl_state -> warns when the change takes
+rem MANAGE from your login (_w1) or from the only MANAGE entry in the scope (_w2)
+set "_w1="
+set "_w2="
+if /i "!PRIN!"=="!DBX_USER!" if not "!PERM!"=="MANAGE" set "_w1=1"
+if "!_cur!"=="MANAGE" if not "!PERM!"=="MANAGE" if "!_mg!"=="1" set "_w2=1"
+if defined _w1 echo %~1  !cWarn!This is your user. After the change, you have !PERM! only.!c0!
+if defined _w2 (
+  echo %~1  !cWarn!This is the only MANAGE access in this scope.!c0!
+  echo %~1  !cWarn!After the change, only a workspace admin can change the access here.!c0!
+) else if defined _w1 echo %~1  !cWarn!Then you can change the access only as a workspace admin or with MANAGE from a group.!c0!
+exit /b 0
+
 :acl_apply
 rem SCOPE, SP, PRIN, PERM and _cur from :acl_state -> DBX_RC, and ACL_LOST when the old entry
 rem was removed but the new one not set. Replacing an entry means delete, then put. Never for
@@ -4917,8 +5293,11 @@ if errorlevel 1 exit /b 0
 if "!_cur!"=="MANAGE" (
   echo(
   if /i "!PRIN!"=="!DBX_USER!" (
-    echo   !cWarn!You have MANAGE now. Another MANAGE holder or a workspace admin has to change your entry.!c0!
-  ) else echo   !cWarn!!PRIN! has MANAGE now. Open the scope and remove that entry with X first, then grant !PERM!.!c0!
+    echo   !cWarn!You have MANAGE now. To change your access, ask a workspace admin or another user with MANAGE.!c0!
+  ) else (
+    echo   !cWarn!!PRIN! has MANAGE now. BrickBat does not replace MANAGE access.!c0!
+    echo   !cWarn!Open the scope, remove this access with X, then give !PERM! access.!c0!
+  )
   exit /b 0
 )
 set "DBX_ARGS=secrets delete-acl "!SCOPE!" "!PRIN!" -p "!SP!""
@@ -4928,7 +5307,7 @@ set "DBX_ARGS=secrets put-acl "!SCOPE!" "!PRIN!" !PERM! -p "!SP!""
 call :dbx_args
 if not "!DBX_RC!"=="0" (
   set "ACL_LOST=1"
-  echo   !cErr!The old access for !PRIN! was removed, but !PERM! could not be set.!c0!
+  echo   !cErr!BrickBat removed the old access of !PRIN!, but could not give !PERM! access.!c0!
 )
 exit /b 0
 
@@ -4976,12 +5355,16 @@ rem %1 = tables for the hint about table privileges instead of scope permissions
 findstr /i /c:"PERMISSION_DENIED" /c:"does not have" /c:"not authorized" /c:"INSUFFICIENT_PERMISSIONS" "%ERRF%" >nul 2>&1
 if not errorlevel 1 (
   if "%~1"=="tables" (
-    echo   !cDim!Your user is missing a privilege. Seeing a table needs USE CATALOG, USE SCHEMA and a!c0!
-    echo   !cDim!privilege on the table, like SELECT. Changing a table needs ownership or MANAGE on it.!c0!
-  ) else echo   !cDim!Your user is missing a permission for this. Access changes need MANAGE, secret changes WRITE.!c0!
+    echo   !cDim!Your user does not have the necessary privilege.!c0!
+    echo   !cDim!To see a table, you must have USE CATALOG, USE SCHEMA and a privilege on the table.!c0!
+    echo   !cDim!To change a table, you must own it or have MANAGE on it.!c0!
+  ) else (
+    echo   !cDim!Your user does not have the necessary permission.!c0!
+    echo   !cDim!In a secret scope, you must have WRITE to change a secret and MANAGE to change the access.!c0!
+  )
 )
 findstr /i /c:"refresh token" /c:"invalid_grant" /c:"auth login" /c:"default credentials" "%ERRF%" >nul 2>&1
-if not errorlevel 1 echo   !cDim!The login for this profile is missing or expired. Log in again from the front page.!c0!
+if not errorlevel 1 echo   !cDim!There is no login for this profile, or it expired. To log in again, press L on the front page.!c0!
 exit /b 0
 
 :report
@@ -5000,7 +5383,7 @@ exit /b 1
 rem %1 = allowed keys -> MENU_KEY = the key that was pressed
 set "MENU_KEY="
 set "_keys=%~1"
-choice /c !_keys! /n /m "!c0!   Choose: "
+choice /c !_keys! /n /m "!c0!   Select: "
 set /a "_i=!errorlevel!-1"
 if !_i! lss 0 exit /b 0
 set "MENU_KEY=!_keys:~%_i%,1!"
@@ -5020,14 +5403,19 @@ if "!errorlevel!"=="1" set "CONFIRMED=1"
 exit /b 0
 
 :pick_number
-rem %1 = highest number, %2 = prompt -> PICK = chosen number, empty when cancelled
+rem %1 = highest number, %2 = prompt -> PICK = the selected number, empty = back. A value
+rem that is not a number from the list asks again
 set "PICK="
 set "_in="
 set /p "_in=!c0!%~2"
 if not defined _in exit /b 0
 set "_in=!_in:"=!"
-call :is_index "!_in!" %~1
-exit /b 0
+call :trim_var _in
+if not defined _in exit /b 0
+for /l %%i in (1,1,%~1) do if "!_in!"=="%%i" set "PICK=%%i"
+if defined PICK exit /b 0
+echo   !cErr!Type a number from the list, or leave it blank.!c0!
+goto :pick_number
 
 :is_index
 rem %1 = text, %2 = highest number -> PICK = the number when text is 1..%2
@@ -5070,7 +5458,7 @@ rem ============================================================================
 cls
 call :banner
 echo(
-echo   !cErr!The Databricks CLI was not found on this PC.!c0!
+echo   !cErr!BrickBat cannot find the Databricks CLI on this computer.!c0!
 echo(
 echo   !cKey![Y]!c0! Install it now with winget     !cKey![Q]!c0! Quit
 echo(
@@ -5082,9 +5470,9 @@ rem 0x8A15002B: no newer version - the CLI is already installed, this window jus
 if "!_rc!"=="-1978335189" set "_rc=0"
 echo(
 if "!_rc!"=="0" (
-  echo   !cOk!Done.!c0! Start BrickBat again in a new window so it can find the CLI.
+  echo   !cOk!The Databricks CLI is installed.!c0! Close this window. Then start BrickBat again.
 ) else (
-  echo   !cErr!The install did not finish - see the message above.!c0!
+  echo   !cErr!The install did not finish. Read the message above.!c0!
 )
 call :pause_any
 goto :quit
@@ -5093,12 +5481,12 @@ goto :quit
 cls
 call :banner
 echo(
-echo   !cWarn!This looks like the old Python Databricks CLI: !CLI_VER!!c0!
-echo   BrickBat needs the new Databricks CLI. Remove the old one with:
+echo   !cWarn!BrickBat found the old Python Databricks CLI: !CLI_VER!!c0!
+echo   BrickBat works only with the new Databricks CLI. Remove the old CLI with this command:
 echo(
 echo       pip uninstall databricks-cli
 echo(
-echo   then start BrickBat again - it offers to install the new CLI if it is missing.
+echo   Then start BrickBat again. If the new CLI is not installed, BrickBat can install it.
 call :pause_any
 goto :quit
 

@@ -1,2 +1,5 @@
 node_modules/
 package-lock.json
+fakecli/*.exe
+fakecli/*.json
+fakecli/*.log
