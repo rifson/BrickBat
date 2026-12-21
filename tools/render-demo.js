@@ -20,35 +20,37 @@ const menu = screens['secrets-menu'];
 
 // 2: search scope names, in every logged-in environment
 const SEARCHING = [
-  line('  dev - 5 of 214 scopes match'),
-  line('  qa - 2 of 37 scopes match'),
-  line('  ', d('prod - skipped, not logged in')),
-  line('  azure-sandbox - 1 of 12 scopes match'),
+  line('  dev: 5 of 214 scopes match'),
+  line('  qa: 2 of 37 scopes match'),
+  line('  ', d('prod: not logged in. BrickBat does not read this environment.')),
+  line('  azure-sandbox: 1 of 12 scopes match'),
 ];
 const search = (typed, { cursor = true, scope = false, key, found = 0 } = {}) => [
   ...screen('Search scopes by name'),
   line(),
-  typing('   Scope name contains (blank = back): ', typed, cursor && !scope),
+  typing('   Part of the scope name (blank = back): ', typed, cursor && !scope),
   ...(scope ? [
     line(),
-    line('  ', k('[C]'), ' Only dev     ', k('[A]'), ' All logged-in environments     ', k('[B]'), ' Back'),
+    line('  ', k('[C]'), ' Search in dev only'),
+    line('  ', k('[A]'), ' Search in all the environments where you are logged in'),
+    line('  ', k('[B]'), ' Back'),
     line(),
-    key ? line(`   Choose: ${key}`) : line('   Choose: ', CURSOR),
+    key ? choose(key) : line('   Select: ', CURSOR),
   ] : []),
-  ...(found ? [line(), line('  ', d('Searching...')), ...SEARCHING.slice(0, found)] : []),
+  ...(found ? [line(), line('  ', d('BrickBat searches the scopes.')), ...SEARCHING.slice(0, found)] : []),
 ];
 
 // the whole result, then F to filter it down to one scope in each environment
 const MENU = [
   line('  ', k('[O]'), ' Open a scope     ', k('[F]'), ' Filter by name     ', k('[B]'), ' Back'),
-  line('  ', k('[V]'), ' Show the keys and access of these 8 scopes'),
-  line('  ', k('[U]'), ' Add or update a key in some or all of them'),
-  line('  ', k('[G]'), ' Grant or change access in some or all of them'),
-  line('  ', k('[K]'), ' Find a key in these 8 scopes'),
-  line('  ', k('[P]'), " Check someone's access on these 8 scopes"),
+  line('  ', k('[V]'), ' Show the secrets and access of these 8 scopes'),
+  line('  ', k('[U]'), ' Add or update a secret in some or all of these scopes'),
+  line('  ', k('[G]'), ' Give or change access in some or all of these scopes'),
+  line('  ', k('[K]'), ' Find a secret in these 8 scopes'),
+  line('  ', k('[P]'), ' Find the access of a user, group or service principal in these 8 scopes'),
 ];
 const results = [
-  ...screen('Scopes matching analytics'),
+  ...screen('Scopes with analytics in the name'),
   line(),
   ...SEARCH.map((_, i) => searchRow(i + 1)),
   line(),
@@ -56,20 +58,31 @@ const results = [
   line(),
   ...MENU,
   line(),
-  line('   Choose: ', CURSOR),
+  line('   Select: ', CURSOR),
 ];
 const filtering = (typed, cursor = true) => [...lastLine(results, choose('F')), line(),
-  typing('   Scope name contains (blank = show the whole list): ', typed, cursor)];
+  typing('   Part of the scope name (blank = show all the scopes): ', typed, cursor)];
 const filtered = screens['scope-filter'];
 
-// U on the filtered list: the key, then the scopes to change
+// U on the filtered list: step 1 the secret, step 2 the scopes
 const pick = (key, nums, { keyCursor = true, numCursor = false } = {}) => [
   ...lastLine(filtered, choose('U')),
   line(),
-  line('  Adds or updates one key in the scopes you pick, for example the same scope in each environment.'),
-  line('  ', d('Key names may use letters, digits, - _ and . only.')),
-  typing('   Key (blank = back): ', key, keyCursor),
-  ...(nums !== undefined ? [typing('   Scope numbers from the list, separated by spaces (A = all, blank = back): ', nums, numCursor)] : []),
+  line('  Add or update a secret in some or all of these scopes. Do these 3 steps:'),
+  line('    1. Type the name of the secret.'),
+  line('    2. Select the scopes.'),
+  line('    3. Type or paste the value, or read it from a file.'),
+  line(),
+  line('  ', h('Step 1 of 3: The secret')),
+  line('  ', d('A name can have letters, digits, - _ and . only.')),
+  typing('   Secret name (blank = back): ', key, keyCursor),
+  ...(nums !== undefined ? [
+    line(),
+    line('  ', h(`Step 2 of 3: The scopes for ${key}`)),
+    line('  Type the numbers of the scopes, with a space between them. For example: 3 5'),
+    line('  Type A for all the scopes.'),
+    typing('   Scope numbers (blank = back): ', nums, numCursor),
+  ] : []),
 ];
 const plan = screens['scope-set'];
 
@@ -77,20 +90,21 @@ const plan = screens['scope-set'];
 const TARGETS = [['dev', 'analytics.dev.secrets'], ['qa', 'analytics.qa.secrets'], ['azure-sandbox', 'analytics.sandbox.secrets']];
 const run = (step, { confirm = true, typed = -1, typedLen = 0, summary = false, cursor = true } = {}) => {
   const out = [...lastLine(plan, choose('T')), line(),
-    line('  Add or update ', h('api_key'), ' in these 3 scopes?')];
+    line('  Add or update ', h('api_key'), ' in 3 scopes?')];
   out.push(confirm ? line('   Are you sure? [Y/N] Y') : line('   Are you sure? [Y/N] ', CURSOR));
   if (!confirm) return out;
   out.push(line(),
-    line('  ', d('You are asked for the value now, hidden. Paste with right-click or Ctrl+V, then press Enter.')),
-    line('  ', d('One line only. For a value with line breaks, use F instead.')),
-    line('  ', d('It asks once for each scope, named just above its prompt.')));
+    line('  ', d('Type or paste the value, then press Enter. To paste, right-click or press Ctrl+V.')),
+    line('  ', d('BrickBat does not show the value.')),
+    line('  ', d('Type one line only. For a value with line breaks, use F.')),
+    line('  ', d('BrickBat asks one time for each scope. The scope is above each prompt.')));
   TARGETS.slice(0, step).forEach(([env, scope], i) => {
-    out.push(line(), line('  ', h(env), '  ', scope, '  ', d(`${i + 1} of 3`)));
+    out.push(line(), line('  ', h(env), '  ', scope, '  api_key  ', d(`${i + 1} of 3`)));
     // the hidden prompt; once Enter is pressed it is erased
     if (i === typed) out.push(line('   Value: ' + '*'.repeat(typedLen), ...(cursor ? [CURSOR] : [])));
     else out.push(line('  ', ok('Saved.')));
   });
-  if (summary) out.push(line(), line('  ', ok('Saved api_key in all 3 scopes.')),
+  if (summary) out.push(line(), line('  ', ok('BrickBat saved the secret in 3 scopes.')),
     line(), line('  ', d('BrickBat emptied the clipboard. If clipboard history is on, delete the value in Win+V too.')),
     line(), line('  ', d(' Press any key to continue...'), CURSOR));
   return out;
@@ -98,13 +112,13 @@ const run = (step, { confirm = true, typed = -1, typedLen = 0, summary = false, 
 
 // ---- storyboard --------------------------------------------------------------
 const CAP = {
-  front: 'Every profile, and whether you are logged in, at a glance',
-  search: 'Search for a scope in every environment at once',
-  filter: 'Filter down to the same scope in each environment',
-  pick: 'Add or update one key in all of them in one go',
-  plan: 'See what changes in each scope before anything is saved',
-  typed: 'Each value is typed hidden, with its environment named above it',
-  done: 'Saved in every environment. Secret values are never shown.',
+  front: 'All your profiles and their login status, on one screen',
+  search: 'Find a scope in all the environments at the same time',
+  filter: 'Filter the list to the same scope in each environment',
+  pick: 'Add or update a secret in these scopes, in 3 steps',
+  plan: 'BrickBat shows the change in each scope before it saves',
+  typed: 'Type a value for each scope. BrickBat does not show it',
+  done: 'BrickBat saved the secret in all the environments',
   end: 'One file, no install: download brickbat.bat and double-click it',
 };
 

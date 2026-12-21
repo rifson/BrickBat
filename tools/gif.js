@@ -14,7 +14,7 @@ const RHYTHM = [55, 70, 50, 85, 60, 45, 75, 65, 50, 90];   // ms per typed key, 
 
 // ---- screens, as the script prints them --------------------------------------
 const lastLine = (lines, last) => [...lines.slice(0, -1), last];
-const choose = (key) => line(`   Choose: ${key}`);   // choice echoes the key that was pressed
+const choose = (key) => line(`   Select: ${key}`);   // choice echoes the key that was pressed
 const typing = (prompt, text, cursor = true) => line(prompt + text, ...(cursor ? [CURSOR] : []));
 
 // ---- storyboard --------------------------------------------------------------
