@@ -866,7 +866,7 @@ set "T_DO_%~1="
 call :list_get !T_E_%~1!
 call :load_acls "!SP!" "!SCOPE!"
 if errorlevel 1 (
-  set "_st=!cWarn!cannot read the access, no change!c0!"
+  set "_st=!cWarn!cannot read, no change!c0!"
   set "_st2=!AC_ERR!"
   call :plan_row %~1
   exit /b 0
