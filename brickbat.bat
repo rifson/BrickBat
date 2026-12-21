@@ -1222,7 +1222,7 @@ echo(
 call :typed_intro
 echo(
 call :put_typed
-if "!_rc!"=="0" call :clear_clipboard
+set "PUT_CLIP=1"
 goto :secret_put_done
 
 :secret_put_file
@@ -1231,6 +1231,7 @@ call :ask_value_file
 if errorlevel 1 goto :scope_page_show
 rem || also catches a file that can't be opened, where cmd skips the command and keeps ERRORLEVEL
 set "_rc=0"
+set "PUT_CLIP="
 databricks secrets put-secret "!SCOPE!" "!KEY!" -p "!SP!" --log-level error < "!VFILE!" || set "_rc=1"
 
 :secret_put_done
@@ -1240,6 +1241,8 @@ if "!_rc!"=="0" (
 ) else (
   echo   !cErr!BrickBat did not save the secret. Read the message above.!c0!
 )
+rem A typed value was likely pasted: empty the clipboard after the result, as for many scopes
+if "!_rc!"=="0" if defined PUT_CLIP call :clear_clipboard
 call :pause_any
 goto :scope_page
 
@@ -2458,7 +2461,11 @@ if defined UD_SCH (
 for /l %%k in (1,1,!DT_N!) do call :dt_row %%k
 :dt_show_foot
 echo(
-if defined DS_FILTER echo   !cDim!In the !DS_N! schemas of !UD_CAT! with !DS_FILTER! in the name.!c0!
+if defined DS_FILTER (
+  set "_sn=!DS_N! schemas"
+  if "!DS_N!"=="1" set "_sn=1 schema"
+  echo   !cDim!In !_sn! of !UD_CAT! with !DS_FILTER! in the name.!c0!
+)
 if "!DT_N!"=="0" (
   if "!DS_N!"=="0" (
     echo   There are no schemas in !UD_CAT!, or you do not have permission to see them.
@@ -2584,7 +2591,8 @@ if defined _pl (
   echo   !cDim!and the pipeline still exists. It cannot recover them if Databricks SQL created them.!c0!
 )
 echo(
-echo   !cDim!BrickBat runs !DU_SQL! on the SQL warehouse !WH_NAME!.!c0!
+echo   !cDim!BrickBat runs this statement on the SQL warehouse !WH_NAME!:!c0!
+echo   !cDim!  !DU_SQL!!c0!
 echo   !cDim!To recover the table, you must own the schema or its catalog.!c0!
 echo   !cDim!Or, you must own the table or have MANAGE on it, and have CREATE TABLE on the schema.!c0!
 echo   Recover !cHead!!DU_NAME!!c0!?
@@ -2709,7 +2717,8 @@ call :menu NB
 if not "!MENU_KEY!"=="N" goto :dt_show
 set "SQL_STMT=ALTER TABLE `!DR_CAT!`.`!DR_SCH!`.`!DR_NEW!` RENAME TO `!DR_CAT!`.`!DR_SCH!`.`!DR_OLD!`"
 echo(
-echo   !cDim!BrickBat runs !SQL_STMT! on the SQL warehouse !WH_NAME!.!c0!
+echo   !cDim!BrickBat runs this statement on the SQL warehouse !WH_NAME!:!c0!
+echo   !cDim!  !SQL_STMT!!c0!
 echo   Rename the table back to !cHead!!DU_NAME!!c0!?
 call :confirm
 if not defined CONFIRMED goto :dt_show
@@ -2788,7 +2797,8 @@ if "!UD_DAYS!"=="0" (
 )
 echo   !cDim!Tables dropped before this change keep their old time.!c0!
 echo(
-echo   !cDim!BrickBat runs !SQL_STMT! on the SQL warehouse !WH_NAME!.!c0!
+echo   !cDim!BrickBat runs this statement on the SQL warehouse !WH_NAME!:!c0!
+echo   !cDim!  !SQL_STMT!!c0!
 echo   !cDim!To change this setting, you must !UD_WHO!.!c0!
 echo   !cDim!This is a public preview. If your workspace does not have it, the statement fails.!c0!
 if "!UD_DAYS!"=="0" (

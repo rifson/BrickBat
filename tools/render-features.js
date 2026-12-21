@@ -109,8 +109,8 @@ GIFS.secrets = () => {
   const value = (n, cursor = true) => [...intro, line('   Value: ' + '*'.repeat(n), ...(cursor ? [CURSOR] : []))];
   // once Enter is pressed the hidden prompt is erased
   const saved = [...intro, line(),
-    line('  ', d('BrickBat emptied the clipboard. If clipboard history is on, delete the value in Win+V too.')), line(),
-    line('  ', ok('BrickBat saved api_key in analytics.dev.secrets in dev.')), ...pause];
+    line('  ', ok('BrickBat saved api_key in analytics.dev.secrets in dev.')), line(),
+    line('  ', d('BrickBat emptied the clipboard. If clipboard history is on, delete the value in Win+V too.')), ...pause];
   const after = scopePage({ updated: '2026-12-09 10:42 UTC' });
 
   hold(menu, 1400, CAP.list);
@@ -449,7 +449,8 @@ GIFS['dropped-tables'] = () => {
     line('  ', d('UNDROP does not recover primary keys and foreign keys.')),
     line('  ', d('To add them again, use ALTER TABLE ... ADD CONSTRAINT.')),
     line('  ', d('For an external table, you must also have CREATE EXTERNAL TABLE on its external location.')), line(),
-    line('  ', d(`BrickBat runs UNDROP TABLE WITH ID '${ID}' on the ${WH}.`)),
+    line('  ', d(`BrickBat runs this statement on the ${WH}:`)),
+    line('  ', d(`  UNDROP TABLE WITH ID '${ID}'`)),
     line('  ', d('To recover the table, you must own the schema or its catalog.')),
     line('  ', d('Or, you must own the table or have MANAGE on it, and have CREATE TABLE on the schema.')),
     line('  Recover ', h(NAME), '?'), sure(yes)];
@@ -471,7 +472,8 @@ GIFS['dropped-tables'] = () => {
   const confirm = (yes) => [...top,
     line('  After this change, UNDROP TABLE can recover tables dropped in main.sales for 14 days.'),
     line('  ', d('Tables dropped before this change keep their old time.')), line(),
-    line('  ', d(`BrickBat runs ALTER SCHEMA \`main\`.\`sales\` SET RETAIN DROPPED TO 14 DAYS on the ${WH}.`)),
+    line('  ', d(`BrickBat runs this statement on the ${WH}:`)),
+    line('  ', d('  ALTER SCHEMA `main`.`sales` SET RETAIN DROPPED TO 14 DAYS')),
     line('  ', d('To change this setting, you must own the schema or its catalog, or have MANAGE on one of them.')),
     line('  ', d('This is a public preview. If your workspace does not have it, the statement fails.')),
     line('  Keep dropped tables in ', h('main.sales'), ' for ', h('14 days'), '?'), sure(yes)];
