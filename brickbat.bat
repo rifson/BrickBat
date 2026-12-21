@@ -135,7 +135,7 @@ if "!NEED_CHECK!"=="1" (
   cls
   call :banner
   echo(
-  echo   !cDim!Checking your profiles and logins...!c0!
+  echo   !cDim!BrickBat reads your profiles and logins.!c0!
   call :check_status
 )
 cls
@@ -150,7 +150,7 @@ goto :main_none
 echo   !cKey![S]!c0! Secrets          !cKey![P]!c0! Switch profile    !cKey![T]!c0! Terminal with this profile
 echo   !cKey![D]!c0! Tables           !cKey![N]!c0! New profile       !cKey![W]!c0! Open workspace in browser
 echo   !cKey![L]!c0! Log in again     !cKey![O]!c0! Log out           !cKey![I]!c0! Info and update
-echo   !cKey![R]!c0! Refresh          !cKey![Q]!c0! Quit
+echo   !cKey![R]!c0! Read again       !cKey![Q]!c0! Quit
 echo(
 call :menu SDPTLNWOIRQ
 if "!MENU_KEY!"=="S" goto :secrets_menu
@@ -167,9 +167,9 @@ if "!MENU_KEY!"=="Q" goto :quit
 goto :main
 
 :main_out
-echo   !cKey![L]!c0! Log in to !cHead!!DBX_PROFILE!!c0! - your browser opens for the sign-in
+echo   !cKey![L]!c0! Log in to !cHead!!DBX_PROFILE!!c0!. The sign-in page opens in your browser.
 echo   !cKey![P]!c0! Switch profile   !cKey![N]!c0! New profile       !cKey![O]!c0! Log out or remove this profile
-echo   !cKey![I]!c0! Info and update  !cKey![R]!c0! Refresh           !cKey![Q]!c0! Quit
+echo   !cKey![I]!c0! Info and update  !cKey![R]!c0! Read again        !cKey![Q]!c0! Quit
 echo(
 call :menu LPNOIRQ
 if "!MENU_KEY!"=="L" goto :do_login
@@ -182,8 +182,8 @@ if "!MENU_KEY!"=="Q" goto :quit
 goto :main
 
 :main_none
-echo   !cKey![N]!c0! New profile - connect a workspace, the sign-in happens in your browser
-echo   !cKey![I]!c0! Info and update  !cKey![R]!c0! Refresh           !cKey![Q]!c0! Quit
+echo   !cKey![N]!c0! New profile: connect a workspace. The sign-in page opens in your browser.
+echo   !cKey![I]!c0! Info and update  !cKey![R]!c0! Read again        !cKey![Q]!c0! Quit
 echo(
 call :menu NIRQ
 if "!MENU_KEY!"=="N" goto :new_profile
@@ -204,7 +204,7 @@ call :screen "Switch profile"
 echo(
 for /l %%i in (1,1,!PF_N!) do call :print_profile_row %%i num
 echo(
-if "!SYNC_CLI_DEFAULT!"=="1" echo   !cDim!The profile you pick also becomes the default for plain databricks commands.!c0!
+if "!SYNC_CLI_DEFAULT!"=="1" echo   !cDim!The profile that you select also becomes the default for databricks commands without -p.!c0!
 call :pick_number !PF_N! "   Profile number (blank = back): "
 if not defined PICK goto :main
 for %%i in (!PICK!) do set "_newp=!PF_NAME_%%i!"
@@ -216,13 +216,13 @@ goto :main
 if not defined DBX_PROFILE goto :new_profile
 call :screen "Log in"
 echo(
-echo   Logging in to !cHead!!DBX_PROFILE!!c0!  !cDim!!DBX_HOST!!c0!
-echo   Your browser opens now. Finish the sign-in there and come back to this window.
+echo   Profile !cHead!!DBX_PROFILE!!c0!  !cDim!!DBX_HOST!!c0!
+echo   Your browser opens now. Sign in there. Then go back to this window.
 echo(
 databricks auth login --profile "!DBX_PROFILE!"
 if errorlevel 1 (
   echo(
-  echo   !cErr!The login did not complete.!c0!
+  echo   !cErr!The login did not complete. Read the message above.!c0!
   call :pause_any
 )
 set "NEED_CHECK=1"
@@ -231,53 +231,58 @@ goto :main
 :new_profile
 call :screen "New profile"
 echo(
-echo   Connect a Databricks workspace. You sign in with your own account in the browser.
-echo   !cDim!The CLI cannot create Databricks users - your admins add those - so this adds a profile.!c0!
+echo   Connect a Databricks workspace. Sign in with your own account in the browser.
+echo   !cDim!BrickBat adds a profile on this computer. It cannot add Databricks users.!c0!
+echo   !cDim!Your admins add the users.!c0!
 echo(
-echo   Paste the workspace URL. Straight from the browser address bar is fine.
+echo   Copy the workspace URL from the address bar of your browser. Then paste it here.
 echo   !cDim!For example  https://dbc-a1b2c3d4-e5f6.cloud.databricks.com        AWS!c0!
 echo   !cDim!             https://adb-1234567890123456.7.azuredatabricks.net    Azure!c0!
 echo   !cDim!             https://1234567890123456.7.gcp.databricks.com         Google Cloud!c0!
 echo(
+:new_profile_url
 set "NEW_HOST="
 set /p "NEW_HOST=!c0!   Workspace URL (blank = back): "
 if not defined NEW_HOST goto :main
+set "NEW_HOST=!NEW_HOST:"=!"
+call :trim_var NEW_HOST
+if not defined NEW_HOST goto :main
 call :normalize_host
-if not defined NEW_HOST goto :new_profile
-echo   !cDim!Using !NEW_HOST!!c0!
+if not defined NEW_HOST (
+  echo   !cErr!BrickBat cannot read this URL. Copy it from the address bar of your browser.!c0!
+  goto :new_profile_url
+)
+echo   !cDim!BrickBat uses !NEW_HOST!!c0!
 echo(
-echo   Give the profile a short name you will recognise, for example dev, test or prod.
+echo   Type a short name for the profile, for example dev, test or prod.
+:new_profile_name
 set "NEW_NAME="
 set /p "NEW_NAME=!c0!   Profile name (blank = back): "
 if not defined NEW_NAME goto :main
 set "NEW_NAME=!NEW_NAME:"=!"
 call :trim_var NEW_NAME
 if not defined NEW_NAME goto :main
+set "_typed=!NEW_NAME!"
 set "NEW_NAME=!NEW_NAME: =-!"
-set "NEW_NAME=!NEW_NAME:[=!"
-if not defined NEW_NAME goto :main
-set "NEW_NAME=!NEW_NAME:]=!"
-if not defined NEW_NAME goto :main
 call :bad_chars NEW_NAME ""
 if not errorlevel 1 (
-  echo   !cErr!Profile names may use letters, digits, - _ and . only, and not start with -.!c0!
-  call :pause_any
-  goto :new_profile
+  echo   !cErr!A profile name can have letters, digits, - _ and . only. It cannot start with -.!c0!
+  goto :new_profile_name
 )
 call :pf_find "!NEW_NAME!"
 if not errorlevel 1 (
-  echo(
-  echo   !cWarn!A profile called !NEW_NAME! already exists.!c0! Pick it with P on the front page, or use another name.
-  call :pause_any
-  goto :new_profile
+  echo   !cWarn!The profile !NEW_NAME! is already on this computer.!c0!
+  echo   !cDim!Type a different name. To use !NEW_NAME!, select it with P on the front page.!c0!
+  goto :new_profile_name
 )
+if not "!_typed!"=="!NEW_NAME!" echo   !cDim!A profile name cannot have spaces. BrickBat uses the name !NEW_NAME!.!c0!
 echo(
-echo   !cDim!Opening your browser for the sign-in...!c0!
+echo   !cDim!Your browser opens now. Sign in there. Then go back to this window.!c0!
 echo(
 databricks auth login --host "!NEW_HOST!" --profile "!NEW_NAME!"
 if errorlevel 1 (
   echo(
-  echo   !cErr!The login did not complete.!c0!
+  echo   !cErr!The login did not complete. Read the message above.!c0!
   call :pause_any
   set "NEED_CHECK=1"
   goto :main
@@ -292,7 +297,7 @@ call :screen "Log out"
 echo(
 echo   Profile !cHead!!DBX_PROFILE!!c0!  !cDim!!DBX_HOST!!c0!
 echo(
-echo   !cKey![Y]!c0! Log out - forget the saved browser login, keep the profile for next time
+echo   !cKey![Y]!c0! Log out. BrickBat removes the saved login and keeps the profile.
 echo   !cKey![D]!c0! Log out and delete the profile from your .databrickscfg
 echo   !cKey![B]!c0! Back
 echo(
@@ -306,14 +311,14 @@ echo(
 if "!DBX_RC!"=="0" goto :do_logout_ok
 call :show_err
 findstr /i /c:"unknown command" "%ERRF%" >nul 2>&1
-if not errorlevel 1 echo   !cWarn!Your Databricks CLI is too old for logout - update it from Info.!c0!
+if not errorlevel 1 echo   !cWarn!Your Databricks CLI is too old for logout. Update it under Info.!c0!
 call :pause_any
 goto :main
 :do_logout_ok
 for /f "usebackq delims=" %%l in ("%OUTF%") do echo   !cDim!%%l!c0!
-echo   !cOk!Logged out of !DBX_PROFILE!.!c0!
+echo   !cOk!You are logged out of !DBX_PROFILE!.!c0!
 if defined _del (
-  echo   !cOk!The profile was removed from .databrickscfg.!c0!
+  echo   !cOk!The profile is deleted from .databrickscfg.!c0!
   set "DBX_PROFILE="
 )
 call :pause_any
@@ -325,10 +330,12 @@ cls
 echo(
 echo   !cBrand!█ BRICKBAT!c0!  !cDim!·!c0!  !cHead!Terminal for !DBX_PROFILE!!c0!
 echo(
-echo   Every databricks command in here uses profile !cHead!!DBX_PROFILE!!c0!  !cDim!!DBX_HOST!!c0!
+echo   All databricks commands in this window use the profile !cHead!!DBX_PROFILE!!c0!  !cDim!!DBX_HOST!!c0!
 echo   Type !cHead!exit!c0! to go back to BrickBat.
 echo(
-echo   !cDim!Try:  databricks current-user me     databricks clusters list     databricks secrets list-scopes!c0!
+echo   !cDim!Examples  databricks current-user me!c0!
+echo   !cDim!          databricks clusters list!c0!
+echo   !cDim!          databricks secrets list-scopes!c0!
 echo(
 set "_oldcp=!DATABRICKS_CONFIG_PROFILE!"
 set "_oldprompt=!PROMPT!"
@@ -354,9 +361,11 @@ echo   !cDim!Databricks CLI    !c0!!CLI_VER!
 echo   !cDim!Profiles file     !c0!!_cfg!
 echo   !cDim!Favourites        !c0!!FAV_FILE!
 echo   !cDim!SQL warehouses    !c0!!WH_FILE!
-echo   !cDim!Settings          !c0!SYNC_CLI_DEFAULT=!SYNC_CLI_DEFAULT!  LOOKUP_LIMIT=!LOOKUP_LIMIT!  HISTORY_LIMIT=!HISTORY_LIMIT!
+echo   !cDim!Settings          !c0!SYNC_CLI_DEFAULT=!SYNC_CLI_DEFAULT!
+echo   !cDim!                  !c0!LOOKUP_LIMIT=!LOOKUP_LIMIT!
+echo   !cDim!                  !c0!HISTORY_LIMIT=!HISTORY_LIMIT!
 echo   !cDim!                  !c0!ENV_WORDS=!ENV_WORDS!
-echo   !cDim!                  change them at the top of brickbat.bat!c0!
+echo   !cDim!                  To change the settings, edit the top of brickbat.bat.!c0!
 if not defined DBX_PROFILE goto :info_menu
 echo(
 echo   !cDim!databricks auth describe --profile !DBX_PROFILE!!c0!
@@ -374,8 +383,8 @@ goto :main
 echo(
 winget upgrade --id Databricks.DatabricksCLI -e
 echo(
-echo   !cDim!If a new version was installed, close this window and start BrickBat again.!c0!
-echo   !cDim!After a major upgrade you may have to log in once more per profile.!c0!
+echo   !cDim!If winget installed a new version, close this window. Then start BrickBat again.!c0!
+echo   !cDim!After a major upgrade, a profile can show Not logged in. Then log in again with L.!c0!
 call :pause_any
 goto :main
 
@@ -386,29 +395,29 @@ rem ============================================================================
 if "!DBX_KIND!"=="account" (
   call :screen "Secrets"
   echo(
-  echo   !cWarn!!DBX_PROFILE! is an account console profile.!c0! Secret scopes live in workspaces,
-  echo   so switch to a workspace profile first.
+  echo   !cWarn!!DBX_PROFILE! is an account console profile.!c0! Secret scopes are in workspaces.
+  echo   Switch to a workspace profile with P on the front page.
   call :pause_any
   goto :main
 )
 call :screen "Secrets"
 call :load_favs
 echo(
-echo   !cDim!Secrets live in scopes. Access is granted per scope and covers every secret in it.!c0!
+echo   !cDim!Secrets are in scopes. The access to a scope applies to all the secrets in it.!c0!
 echo(
 echo   !cKey![1]!c0! Show all scopes in !cHead!!DBX_PROFILE!!c0!
 echo   !cKey![2]!c0! Search scopes by name
-echo   !cKey![3]!c0! One scope in every environment - compare it, update a key or access
+echo   !cKey![3]!c0! One scope in every environment: compare it, change a secret or the access
 echo   !cKey![4]!c0! Create a new scope in !cHead!!DBX_PROFILE!!c0!
 if not "!FAV_N!"=="0" echo   !cKey![F]!c0! Open a favourite
 echo   !cKey![B]!c0! Back
 echo(
 echo   !cDim!FAVOURITES!c0!
-if "!FAV_N!"=="0" echo   !cDim!  None for !DBX_PROFILE! yet - open one of its scopes and press S.!c0!
+if "!FAV_N!"=="0" echo   !cDim!  There are no favourites for !DBX_PROFILE!. To add one, open a scope and press S.!c0!
 for /l %%i in (1,1,!FAV_N!) do call :print_fav_row %%i
 echo(
-echo   !cDim!Looking inside scopes for a key or someone's access costs one call per scope,!c0!
-echo   !cDim!so it is offered once a list is down to !LOOKUP_LIMIT! scopes or fewer.!c0!
+echo   !cDim!When a list has !LOOKUP_LIMIT! scopes or fewer, BrickBat shows more actions. With them, you can!c0!
+echo   !cDim!find secrets and access, and change many scopes at one time.!c0!
 echo(
 set "_mk=1234B"
 if not "!FAV_N!"=="0" set "_mk=1234FB"
@@ -437,7 +446,7 @@ rem ---- show all scopes of the active profile - one call ----------------------
 :show_all
 call :screen "Scopes in !DBX_PROFILE!"
 echo(
-echo   !cDim!Loading scopes...!c0!
+echo   !cDim!BrickBat reads the scopes.!c0!
 call :load_scopes "!DBX_PROFILE!"
 if errorlevel 1 (
   echo(
@@ -447,7 +456,7 @@ if errorlevel 1 (
 )
 if "!SC_N!"=="0" (
   echo(
-  echo   No scopes in this workspace, or you are not allowed to list them.
+  echo   This workspace has no scopes, or you do not have permission to see them.
   call :pause_any
   goto :secrets_menu
 )
@@ -467,25 +476,27 @@ rem ---- search scope names - one call per environment -------------------------
 call :screen "Search scopes by name"
 echo(
 set "Q_SEARCH="
-set /p "Q_SEARCH=!c0!   Scope name contains (blank = back): "
+set /p "Q_SEARCH=!c0!   Part of the scope name (blank = back): "
 if not defined Q_SEARCH goto :secrets_menu
 set "Q_SEARCH=!Q_SEARCH:"=!"
 call :trim_var Q_SEARCH
 if not defined Q_SEARCH goto :secrets_menu
 echo(
-echo   !cKey![C]!c0! Only !DBX_PROFILE!     !cKey![A]!c0! All logged-in environments     !cKey![B]!c0! Back
+echo   !cKey![C]!c0! Search in !DBX_PROFILE! only
+echo   !cKey![A]!c0! Search in all the environments where you are logged in
+echo   !cKey![B]!c0! Back
 echo(
 call :menu CAB
 if not defined MENU_KEY goto :secrets_menu
 if "!MENU_KEY!"=="B" goto :secrets_menu
 echo(
-echo   !cDim!Searching...!c0!
+echo   !cDim!BrickBat searches the scopes.!c0!
 call :load_profiles
 set "L_N=0"
 set "L_ONE="
 set "L_FILTER="
 set "L_HOME="
-set "L_TITLE=Scopes matching !Q_SEARCH!"
+set "L_TITLE=Scopes with !Q_SEARCH! in the name"
 if "!MENU_KEY!"=="A" goto :search_all
 set "L_ONE=!DBX_PROFILE!"
 call :pf_find "!DBX_PROFILE!"
@@ -497,7 +508,7 @@ for /l %%i in (1,1,!PF_N!) do call :list_add_env %%i
 :search_done
 if not "!L_N!"=="0" goto :search_found
 echo(
-echo   No scope names contain !Q_SEARCH!.
+echo   BrickBat did not find a scope with !Q_SEARCH! in the name.
 call :pause_any
 goto :secrets_menu
 :search_found
@@ -512,13 +523,13 @@ call :screen "!L_TITLE!"
 echo(
 call :list_visible
 if "!V_N!"=="0" (
-  echo   !cDim!No scope names in this list contain !L_FILTER!.!c0!
+  echo   !cDim!No scope in this list has !L_FILTER! in the name.!c0!
 ) else (
   call :list_print
 )
 echo(
 if defined L_FILTER (
-  echo   !cDim!Filter: !L_FILTER!  -  !V_N! of !L_N! scopes shown!c0!
+  echo   !cDim!Filter: !L_FILTER!   Shown: !V_N! of !L_N! scopes!c0!
 ) else (
   echo   !cDim!!L_N! scopes!c0!
 )
@@ -526,7 +537,7 @@ echo(
 if "!V_N!"=="0" goto :list_menu_empty
 if !V_N! leq !LOOKUP_LIMIT! goto :list_menu_small
 echo   !cKey![O]!c0! Open a scope     !cKey![F]!c0! Filter by name     !cKey![B]!c0! Back
-echo   !cDim!Filter down to !LOOKUP_LIMIT! scopes or fewer to look inside them or change several at once.!c0!
+echo   !cDim!To see more actions, filter the list to !LOOKUP_LIMIT! scopes or fewer.!c0!
 echo(
 call :menu OFB
 if "!MENU_KEY!"=="O" goto :list_open
@@ -537,8 +548,8 @@ echo   !cKey![O]!c0! Open a scope     !cKey![F]!c0! Filter by name     !cKey![B]
 echo   !cKey![V]!c0! Show the secrets and access of these !V_N! scopes
 echo   !cKey![U]!c0! Add or update a secret in some or all of these scopes
 echo   !cKey![G]!c0! Give or change access in some or all of these scopes
-echo   !cKey![K]!c0! Find a key in these !V_N! scopes
-echo   !cKey![P]!c0! Check someone's access on these !V_N! scopes
+echo   !cKey![K]!c0! Find a secret in these !V_N! scopes
+echo   !cKey![P]!c0! Find the access of a user, group or service principal in these !V_N! scopes
 echo(
 call :menu OFBVUGKP
 if "!MENU_KEY!"=="O" goto :list_open
@@ -566,7 +577,7 @@ goto :scope_page
 :list_filter
 echo(
 set "_in="
-set /p "_in=!c0!   Scope name contains (blank = show the whole list): "
+set /p "_in=!c0!   Part of the scope name (blank = show all the scopes): "
 if defined _in set "_in=!_in:"=!"
 call :trim_var _in
 set "L_FILTER=!_in!"
@@ -1012,30 +1023,31 @@ exit /b 0
 rem ---- look inside the scopes shown - one call each, never above the limit -----
 :lookup_key
 echo(
-echo   !cDim!Lists the keys in each of the !V_N! scopes shown - one call per scope.!c0!
+echo   !cDim!BrickBat reads the secret names in the !V_N! scopes. It makes one call for each scope.!c0!
 set "Q_SEARCH="
-set /p "Q_SEARCH=!c0!   Part of the key name (blank = back): "
+set /p "Q_SEARCH=!c0!   Part of the secret name (blank = back): "
 if not defined Q_SEARCH goto :list_show
 set "Q_SEARCH=!Q_SEARCH:"=!"
 call :trim_var Q_SEARCH
 if not defined Q_SEARCH goto :list_show
 set "LK_MODE=key"
-set "M_WHAT=secret keys containing !Q_SEARCH!"
+set "M_WHAT=Secrets with !Q_SEARCH! in the name"
 goto :lookup_run
 
 :lookup_access
 echo(
-echo   A user e-mail, a group name or a service principal's application ID.
-echo   !cDim!Lists the access on each of the !V_N! scopes shown - one call per scope. Only direct!c0!
-echo   !cDim!entries are found, not access through a group, and it needs MANAGE on the scope.!c0!
+echo   Type the e-mail of a user, the name of a group, or the application ID of a service principal.
+echo   !cDim!BrickBat reads the access of the !V_N! scopes. It makes one call for each scope.!c0!
+echo   !cDim!BrickBat finds only direct entries, not the access that comes from a group.!c0!
+echo   !cDim!To read the access of a scope, you must have MANAGE in it.!c0!
 set "Q_PRIN="
-set /p "Q_PRIN=!c0!   Principal (blank = back): "
+set /p "Q_PRIN=!c0!   User, group or service principal (blank = back): "
 if not defined Q_PRIN goto :list_show
 set "Q_PRIN=!Q_PRIN:"=!"
 call :trim_var Q_PRIN
 if not defined Q_PRIN goto :list_show
 set "LK_MODE=acl"
-set "M_WHAT=access entries for !Q_PRIN!"
+set "M_WHAT=Access of !Q_PRIN!"
 goto :lookup_run
 
 :lookup_run
@@ -1045,7 +1057,7 @@ set "LK_DENIED=0"
 set "LK_FAILED=0"
 set "_done=0"
 echo(
-if not defined ESC <nul set /p "=   Checking !V_N! scopes "
+if not defined ESC <nul set /p "=   BrickBat reads !V_N! scopes "
 for /f "usebackq delims=" %%n in ("%VISF%") do call :lookup_one %%n
 if defined ESC (
   echo(
@@ -1054,10 +1066,10 @@ if defined ESC (
 )
 set "M_NOTE="
 set "M_NOTE2="
-set "_why=you cannot read them"
-if "!LK_MODE!"=="acl" set "_why=you do not have MANAGE on them"
-if not "!LK_DENIED!"=="0" set "M_NOTE=Scopes skipped because !_why!: !LK_DENIED!"
-if not "!LK_FAILED!"=="0" set "M_NOTE2=Scopes where the call failed - check your connection and try again: !LK_FAILED!"
+set "_why=You do not have permission to read them."
+if "!LK_MODE!"=="acl" set "_why=You do not have MANAGE in them."
+if not "!LK_DENIED!"=="0" set "M_NOTE=Scopes not read: !LK_DENIED!. !_why!"
+if not "!LK_FAILED!"=="0" set "M_NOTE2=Scopes not read: !LK_FAILED!. The call did not work. Check your connection, then search again."
 goto :find_results
 
 rem ---- one scope: secrets, access and actions ----------------------------------
@@ -1361,7 +1373,7 @@ if "!PERM!"=="MANAGE" if "!_mg!"=="1" (
   echo   !cWarn!After the change, only a workspace admin can change the access here.!c0!
 )
 if /i "!PRIN!"=="!DBX_USER!" (
-  echo   !cWarn!This is your login in !DBX_PROFILE!.!c0!
+  echo   !cWarn!This is your user.!c0!
   echo   !cWarn!After the change, you have access to this scope only as a workspace admin or from a group.!c0!
 )
 echo   Remove the !PERM! access of !cHead!!PRIN!!c0! in !SCOPE!?
@@ -1405,26 +1417,30 @@ rem ---- create a scope --------------------------------------------------------
 :scope_create
 call :screen "Create a scope in !DBX_PROFILE!"
 echo(
-echo   Scope names may use letters, digits, - _ and . and be up to 128 characters.
+echo   A scope name can have letters, digits, - _ . and @ only, and 128 characters or fewer.
+:scope_create_name
 set "NEWSCOPE="
 set /p "NEWSCOPE=!c0!   New scope name (blank = back): "
 if not defined NEWSCOPE goto :secrets_menu
 set "NEWSCOPE=!NEWSCOPE:"=!"
+call :trim_var NEWSCOPE
 if not defined NEWSCOPE goto :secrets_menu
-set "NEWSCOPE=!NEWSCOPE: =!"
-if not defined NEWSCOPE goto :secrets_menu
+if not "!NEWSCOPE: =!"=="!NEWSCOPE!" (
+  echo   !cErr!A scope name cannot have spaces.!c0!
+  goto :scope_create_name
+)
 call :bad_chars NEWSCOPE "@"
 if not errorlevel 1 (
-  echo   !cErr!Scope names may use letters, digits, - _ . and @ only, and not start with -.!c0!
-  call :pause_any
-  goto :scope_create
+  echo   !cErr!A scope name can have letters, digits, - _ . and @ only. It cannot start with -.!c0!
+  goto :scope_create_name
 )
 set "_akv="
 if defined DBX_HOST if not "!DBX_HOST:azuredatabricks=!"=="!DBX_HOST!" set "_akv=1"
 if not defined _akv goto :scope_create_manage
 echo(
-echo   !cKey![D]!c0! Databricks-backed - created right here
-echo   !cKey![K]!c0! Azure Key Vault-backed - opens the workspace page, these can only be made in the UI
+echo   Select the type of scope.
+echo   !cKey![D]!c0! Databricks scope. BrickBat creates it now.
+echo   !cKey![K]!c0! Azure Key Vault scope. You create it on a workspace page in your browser.
 echo   !cKey![B]!c0! Back
 echo(
 call :menu DKB
@@ -1432,16 +1448,16 @@ if "!MENU_KEY!"=="K" goto :scope_create_akv
 if not "!MENU_KEY!"=="D" goto :secrets_menu
 :scope_create_manage
 echo(
-echo   Who gets MANAGE from the start?
-echo   !cKey![M]!c0! Only me - recommended, grant others afterwards
-echo   !cKey![A]!c0! All users in the workspace - needed where access control per user is not available
+echo   Who gets MANAGE in the new scope?
+echo   !cKey![M]!c0! Only you. This is the recommended setting. Give access to others later.
+echo   !cKey![A]!c0! All users in the workspace. Use this when the workspace has no access control per user.
 echo(
 call :menu MA
 if not defined MENU_KEY goto :secrets_menu
 set "_imp="
 if "!MENU_KEY!"=="A" set "_imp=--initial-manage-principal users"
 call :dbx secrets create-scope "!NEWSCOPE!" -p "!DBX_PROFILE!" !_imp!
-set "MSG=Scope !NEWSCOPE! created."
+set "MSG=BrickBat created the scope !NEWSCOPE!."
 call :report
 if not "!DBX_RC!"=="0" goto :secrets_menu
 set "SP=!DBX_PROFILE!"
@@ -1452,7 +1468,7 @@ goto :scope_page
 :scope_create_akv
 start "" "!DBX_HOST!#secrets/createScope"
 echo(
-echo   The Create Secret Scope page is opening in your browser - use the name !cHead!!NEWSCOPE!!c0! there.
+echo   The Create Secret Scope page opens in your browser. Use the name !cHead!!NEWSCOPE!!c0! there.
 call :pause_any
 goto :secrets_menu
 
@@ -1460,7 +1476,7 @@ rem ---- results of a lookup ---------------------------------------------------
 :find_results
 echo(
 if not "!M_N!"=="0" goto :find_results_show
-echo   Nothing found.
+echo   No results.
 if defined M_NOTE echo   !cDim!!M_NOTE!!c0!
 if defined M_NOTE2 echo   !cDim!!M_NOTE2!!c0!
 call :pause_any
@@ -1488,23 +1504,25 @@ rem ---- one scope in every environment: compare it, then change it in some or a
 :compare_scope
 call :screen "One scope in every environment"
 echo(
-echo   Type the scope's name. It is looked up in every environment you are logged in to.
-echo   When the name has an environment word in it, like the dev in analytics.dev.secrets
-echo   or analytics_dev, the other environments are searched with that word swapped - qa,
-echo   prod and so on.
+echo   Type the name of the scope. BrickBat finds it in each environment where you are logged in.
+echo   The name can have an environment word, for example dev in analytics.dev.secrets.
+echo   BrickBat also finds the names with the other environment words, for example qa and prod.
 echo(
+:compare_scope_name
 set "Q_SCOPE="
 set /p "Q_SCOPE=!c0!   Scope name (blank = back): "
 if not defined Q_SCOPE goto :secrets_menu
 set "Q_SCOPE=!Q_SCOPE:"=!"
+call :trim_var Q_SCOPE
 if not defined Q_SCOPE goto :secrets_menu
-set "Q_SCOPE=!Q_SCOPE: =!"
-if not defined Q_SCOPE goto :secrets_menu
+if not "!Q_SCOPE: =!"=="!Q_SCOPE!" (
+  echo   !cErr!A scope name cannot have spaces.!c0!
+  goto :compare_scope_name
+)
 call :bad_chars Q_SCOPE "@"
 if not errorlevel 1 (
-  echo   !cErr!Scope names may use letters, digits, - _ . and @ only, and not start with -.!c0!
-  call :pause_any
-  goto :compare_scope
+  echo   !cErr!A scope name can have letters, digits, - _ . and @ only. It cannot start with -.!c0!
+  goto :compare_scope_name
 )
 set "CMP_BACK=menu"
 goto :compare_run
@@ -1530,7 +1548,7 @@ set "CMP_TITLE=!Q_SCOPE!"
 if defined VAR_PAT set "CMP_TITLE=!VAR_PAT!"
 call :screen "!CMP_TITLE! in every environment"
 echo(
-echo   !cDim!Checking logins...!c0!
+echo   !cDim!BrickBat reads your profiles and the scopes.!c0!
 call :load_profiles
 for /l %%i in (1,1,!CK_N!) do set "_CK_!CK_NAME_%%i!="
 set "CK_N=0"
@@ -1552,7 +1570,7 @@ if defined CMP_PAT (
 )
 type "%CMPF%"
 if "!L_N!"=="0" (
-  echo   No scope called !CMP_TITLE! in the environments you are logged in to.
+  echo   BrickBat did not find !CMP_TITLE! in the environments where you are logged in.
   call :pause_any
   goto :compare_back
 )
@@ -2937,7 +2955,7 @@ echo(
 echo   !cBrand!█ BRICKBAT!c0!  !cDim!·!c0!  !cHead!!_title!!c0!
 if defined SCR_PROF (
   echo   !cDim!profile !SCR_PROF!   !SCR_HOST!!c0!
-  if not "!SCR_PROF!"=="!DBX_PROFILE!" echo   !cWarn!Not your active profile !DBX_PROFILE! - changes on this page go to !SCR_PROF!.!c0!
+  if not "!SCR_PROF!"=="!DBX_PROFILE!" echo   !cWarn!Your active profile is !DBX_PROFILE!. The changes on this page go to !SCR_PROF!.!c0!
 ) else if defined DBX_PROFILE echo   !cDim!profile !DBX_PROFILE!   !DBX_HOST!!c0!
 set "SCR_PROF="
 echo   !cDim!──────────────────────────────────────────────────────────────────────────────!c0!
@@ -2945,13 +2963,16 @@ exit /b 0
 
 :status_panel
 echo(
-if defined OLD_CLI echo   !cWarn!Your Databricks CLI !CLI_VER! is old - logout and profile switching need v0.297 or newer. Update it under Info.!c0!
+if defined OLD_CLI (
+  echo   !cWarn!Your Databricks CLI !CLI_VER! is old. Log out and Switch profile need v0.297 or newer.!c0!
+  echo   !cWarn!Update the CLI under Info.!c0!
+)
 if "!DBX_STATE!"=="ERR" (
-  echo   !cErr!Could not read your profiles.!c0! !DBX_ERR!
+  echo   !cErr!BrickBat could not read your profiles.!c0! !DBX_ERR!
   exit /b 0
 )
 if "!PF_N!"=="0" (
-  echo   !cWarn!No profiles yet.!c0! Press N to connect your first workspace.
+  echo   !cWarn!There are no profiles.!c0! Press N to connect your first workspace.
   exit /b 0
 )
 set "_tag="
@@ -2961,10 +2982,14 @@ echo   !cDim!Workspace  !c0!!DBX_HOST!
 if "!DBX_STATE!"=="IN" (
   echo   !cDim!Status     !c0!!cOk!● Logged in!c0! as !cHead!!DBX_USER!!c0!
 ) else (
-  echo   !cDim!Status     !c0!!cErr!● Not logged in!c0!  !cDim!no login yet, it expired, or the workspace is unreachable - VPN?!c0!
+  echo   !cDim!Status     !c0!!cErr!● Not logged in!c0!
+  echo   !cDim!           The login is missing or expired, or BrickBat cannot connect to the workspace.!c0!
 )
-if defined ENV_AUTH echo   !cWarn!Note:!c0! !cDim!BrickBat ignores!ENV_AUTH! set in Windows and uses the profile shown.!c0!
-if defined DATABRICKS_CONFIG_PROFILE if not "!DATABRICKS_CONFIG_PROFILE!"=="!DBX_PROFILE!" echo   !cWarn!Note:!c0! !cDim!DATABRICKS_CONFIG_PROFILE=!DATABRICKS_CONFIG_PROFILE! is set in Windows and overrides the default for plain databricks commands.!c0!
+if defined ENV_AUTH echo   !cWarn!Note:!c0! !cDim!BrickBat does not use!ENV_AUTH! from Windows. It uses the profile above.!c0!
+if defined DATABRICKS_CONFIG_PROFILE if not "!DATABRICKS_CONFIG_PROFILE!"=="!DBX_PROFILE!" (
+  echo   !cWarn!Note:!c0! !cDim!DATABRICKS_CONFIG_PROFILE=!DATABRICKS_CONFIG_PROFILE! is set in Windows.!c0!
+  echo   !cDim!      databricks commands without -p use that profile, not the CLI default.!c0!
+)
 echo(
 echo   !cDim!ENVIRONMENTS!c0!
 for /l %%i in (1,1,!PF_N!) do call :print_profile_row %%i
@@ -3160,7 +3185,7 @@ exit /b 0
 rem %1 = profile index. errorlevel 0 when secrets can be read there
 if "!PF_KIND_%~1!"=="account" exit /b 1
 if "!PF_VALID_%~1!"=="true" exit /b 0
-echo   !cDim!!PF_NAME_%~1! - skipped, not logged in!c0!
+echo   !cDim!!PF_NAME_%~1!: not logged in. BrickBat does not read this environment.!c0!
 exit /b 1
 
 rem ============================================================================
@@ -3284,7 +3309,7 @@ set "_p=!PF_NAME_%~1!"
 call :load_scopes "!_p!"
 if errorlevel 1 (
   call :first_err _e
-  echo   !cErr!!_p! - !_e!!c0!
+  echo   !cErr!!_p!: !_e!!c0!
   exit /b 0
 )
 call :write_names SC
@@ -3296,7 +3321,7 @@ for /f "usebackq tokens=1 delims=:" %%n in ("%HITF%") do (
   set "L_SCOPE_!L_N!=!SC_NAME_%%n!"
   set "L_TYPE_!L_N!=!SC_TYPE_%%n!"
 )
-echo   !_p! - !_hits! of !SC_N! scopes match
+echo   !_p!: !_hits! of !SC_N! scopes match
 exit /b 0
 
 :list_visible
@@ -3510,7 +3535,7 @@ if defined L_ONE (
 )
 set /a _done+=1
 if defined ESC (
-  <nul set /p "=!ESC![1G!ESC![K   Checking !_done! of !V_N!:  !_p!  !_sc!"
+  <nul set /p "=!ESC![1G!ESC![K   Scope !_done! of !V_N!:  !_p!  !_sc!"
 ) else (
   <nul set /p "=."
 )
@@ -3578,7 +3603,7 @@ call :host_seen %~1
 if not errorlevel 1 exit /b 0
 set "_p=!PF_NAME_%~1!"
 if defined ESC (
-  >con <nul set /p "=!ESC![1G!ESC![K   !cDim!Reading !_p!...!c0!"
+  >con <nul set /p "=!ESC![1G!ESC![K   !cDim!BrickBat reads !_p!.!c0!"
 ) else >con <nul set /p "=."
 echo   !cHead!!_p!!c0!  !cDim!!PF_HOST_%~1!!c0!
 call :load_scopes "!_p!"
@@ -3591,7 +3616,7 @@ if errorlevel 1 (
 set "_matches="
 for /l %%i in (1,1,!SC_N!) do if defined _C_!SC_NAME_%%i! set "_matches=!_matches! %%i"
 if defined _matches goto :compare_env_found
-echo   !cDim!  No matching scope here.!c0!
+echo   !cDim!  This environment has no scope with this name.!c0!
 echo(
 exit /b 0
 :compare_env_found
@@ -5225,7 +5250,7 @@ set "_w1="
 set "_w2="
 if /i "!PRIN!"=="!DBX_USER!" if not "!PERM!"=="MANAGE" set "_w1=1"
 if "!_cur!"=="MANAGE" if not "!PERM!"=="MANAGE" if "!_mg!"=="1" set "_w2=1"
-if defined _w1 echo %~1  !cWarn!This is your login in !DBX_PROFILE!. After the change, you have !PERM! only.!c0!
+if defined _w1 echo %~1  !cWarn!This is your user. After the change, you have !PERM! only.!c0!
 if defined _w2 (
   echo %~1  !cWarn!This is the only MANAGE access in this scope.!c0!
   echo %~1  !cWarn!After the change, only a workspace admin can change the access here.!c0!
@@ -5307,12 +5332,16 @@ rem %1 = tables for the hint about table privileges instead of scope permissions
 findstr /i /c:"PERMISSION_DENIED" /c:"does not have" /c:"not authorized" /c:"INSUFFICIENT_PERMISSIONS" "%ERRF%" >nul 2>&1
 if not errorlevel 1 (
   if "%~1"=="tables" (
-    echo   !cDim!Your user is missing a privilege. Seeing a table needs USE CATALOG, USE SCHEMA and a!c0!
-    echo   !cDim!privilege on the table, like SELECT. Changing a table needs ownership or MANAGE on it.!c0!
-  ) else echo   !cDim!Your user is missing a permission for this. Access changes need MANAGE, secret changes WRITE.!c0!
+    echo   !cDim!Your user does not have the necessary privilege.!c0!
+    echo   !cDim!To see a table, you must have USE CATALOG, USE SCHEMA and a privilege on the table.!c0!
+    echo   !cDim!To change a table, you must own it or have MANAGE on it.!c0!
+  ) else (
+    echo   !cDim!Your user does not have the necessary permission.!c0!
+    echo   !cDim!In a secret scope, you must have WRITE to change a secret and MANAGE to change the access.!c0!
+  )
 )
 findstr /i /c:"refresh token" /c:"invalid_grant" /c:"auth login" /c:"default credentials" "%ERRF%" >nul 2>&1
-if not errorlevel 1 echo   !cDim!The login for this profile is missing or expired. Log in again from the front page.!c0!
+if not errorlevel 1 echo   !cDim!The login for this profile is missing or expired. Log in again with L on the front page.!c0!
 exit /b 0
 
 :report
@@ -5331,7 +5360,7 @@ exit /b 1
 rem %1 = allowed keys -> MENU_KEY = the key that was pressed
 set "MENU_KEY="
 set "_keys=%~1"
-choice /c !_keys! /n /m "!c0!   Choose: "
+choice /c !_keys! /n /m "!c0!   Select: "
 set /a "_i=!errorlevel!-1"
 if !_i! lss 0 exit /b 0
 set "MENU_KEY=!_keys:~%_i%,1!"
@@ -5406,7 +5435,7 @@ rem ============================================================================
 cls
 call :banner
 echo(
-echo   !cErr!The Databricks CLI was not found on this PC.!c0!
+echo   !cErr!BrickBat cannot find the Databricks CLI on this computer.!c0!
 echo(
 echo   !cKey![Y]!c0! Install it now with winget     !cKey![Q]!c0! Quit
 echo(
@@ -5418,9 +5447,9 @@ rem 0x8A15002B: no newer version - the CLI is already installed, this window jus
 if "!_rc!"=="-1978335189" set "_rc=0"
 echo(
 if "!_rc!"=="0" (
-  echo   !cOk!Done.!c0! Start BrickBat again in a new window so it can find the CLI.
+  echo   !cOk!The Databricks CLI is installed.!c0! Close this window. Then start BrickBat again.
 ) else (
-  echo   !cErr!The install did not finish - see the message above.!c0!
+  echo   !cErr!The install did not finish. Read the message above.!c0!
 )
 call :pause_any
 goto :quit
@@ -5429,12 +5458,12 @@ goto :quit
 cls
 call :banner
 echo(
-echo   !cWarn!This looks like the old Python Databricks CLI: !CLI_VER!!c0!
-echo   BrickBat needs the new Databricks CLI. Remove the old one with:
+echo   !cWarn!BrickBat found the old Python Databricks CLI: !CLI_VER!!c0!
+echo   BrickBat needs the new Databricks CLI. Remove the old CLI with this command:
 echo(
 echo       pip uninstall databricks-cli
 echo(
-echo   then start BrickBat again - it offers to install the new CLI if it is missing.
+echo   Then start BrickBat again. If the new CLI is not installed, BrickBat can install it.
 call :pause_any
 goto :quit
 
