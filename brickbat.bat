@@ -534,9 +534,9 @@ if "!MENU_KEY!"=="F" goto :list_filter
 goto :secrets_menu
 :list_menu_small
 echo   !cKey![O]!c0! Open a scope     !cKey![F]!c0! Filter by name     !cKey![B]!c0! Back
-echo   !cKey![V]!c0! Show the keys and access of these !V_N! scopes
-echo   !cKey![U]!c0! Add or update a key in some or all of them
-echo   !cKey![G]!c0! Grant or change access in some or all of them
+echo   !cKey![V]!c0! Show the secrets and access of these !V_N! scopes
+echo   !cKey![U]!c0! Add or update a secret in some or all of these scopes
+echo   !cKey![G]!c0! Give or change access in some or all of these scopes
 echo   !cKey![K]!c0! Find a key in these !V_N! scopes
 echo   !cKey![P]!c0! Check someone's access on these !V_N! scopes
 echo(
@@ -582,74 +582,116 @@ rem After a change. The scope in every environment is read again, so the change 
 if "!L_HOME!"=="compare" goto :compare_run
 goto :list_show
 
-rem ---- the keys and access of every scope shown - two calls each -----------------
+rem ---- the secrets and access of every scope shown - two calls each --------------
 :list_view
 if !V_N! gtr !LOOKUP_LIMIT! goto :list_show
 set "SP_FAV="
-call :screen "Keys and access of !V_N! scopes"
+call :screen "Secrets and access of !V_N! scopes"
 echo(
 for /f "usebackq delims=" %%n in ("%VISF%") do call :list_view_one %%n
 call :pause_any
 goto :list_show
 
 :list_view_one
-rem %1 = list entry number. Its environment, then its keys and access
+rem %1 = list entry number. Its environment, then its secrets and access. The L list stays
 call :list_get %~1
-set "_p=!SP!"
 set "_h="
 call :pf_find "!SP!"
 if defined _pf for %%i in (!_pf!) do set "_h=!PF_HOST_%%i!"
 echo   !cHead!!SP!!c0!  !cDim!!_h!!c0!
-call :compare_show "!SCOPE!"
+call :scope_head %~1 "!SCOPE!" "!SCOPE_TYPE!"
+call :load_secrets "!SP!" "!SCOPE!"
+call :scope_parts "!SP!" "!SCOPE!"
 exit /b 0
 
-rem ---- one key in the scopes picked - one call each to check, one to save -------
+rem ---- one secret in the scopes selected - one call each to read, one to save --
 :list_set
 if !V_N! gtr !LOOKUP_LIMIT! goto :list_home
 echo(
-echo   Adds or updates one key in the scopes you pick, for example the same scope in each environment.
-echo   !cDim!Key names may use letters, digits, - _ and . only.!c0!
-rem From the scope in every environment, a key can be picked by the number shown next to it
-set "_ask=Key"
-if "!L_HOME!"=="compare" if not "!CK_N!"=="0" set "_ask=Key number from the list, or a new key"
+echo   Add or update a secret in some or all of these scopes. Do these 3 steps:
+echo     1. Type the name of the secret.
+echo     2. Select the scopes.
+echo     3. Type or paste the value, or read it from a file.
+echo(
+echo   !cHead!Step 1 of 3: The secret!c0!
+rem On the scope in every environment, a number selects a secret from the list
+set "_byno="
+if "!L_HOME!"=="compare" if not "!CK_N!"=="0" set "_byno=1"
+set "_ask=Secret name"
+if defined _byno (
+  set "_ask=Secret number or new name"
+  echo   Type the number of a secret from the list. For a new secret, type its name.
+)
+echo   !cDim!A name can have letters, digits, - _ and . only.!c0!
+rem A wrong answer asks again. Only blank goes back. KEY_ENV = KEY has * for the environment word
+:list_set_key
 set "KEY="
+set "KEY_ENV="
 set /p "KEY=!c0!   !_ask! (blank = back): "
 if not defined KEY goto :list_home
 set "KEY=!KEY:"=!"
+call :trim_var KEY
 if not defined KEY goto :list_home
-set "KEY=!KEY: =!"
-if not defined KEY goto :list_home
+if not "!KEY: =!"=="!KEY!" (
+  echo   !cErr!A secret name cannot have spaces. Type one secret number or one name.!c0!
+  echo   !cErr!You select the scopes in step 2.!c0!
+  goto :list_set_key
+)
 call :bad_chars KEY ""
 if not errorlevel 1 (
-  echo   !cErr!Key names may use letters, digits, - _ and . only, and not start with -.!c0!
-  call :pause_any
-  goto :list_home
+  echo   !cErr!A secret name can have letters, digits, - _ and . only. It cannot start with -.!c0!
+  goto :list_set_key
 )
-if not "!L_HOME!"=="compare" goto :list_set_pick
+if not defined _byno goto :list_set_name
 call :is_index "!KEY!" !CK_N!
 if defined PICK (
   for %%i in (!PICK!) do set "KEY=!CK_NAME_%%i!"
-  goto :list_set_pick
+  call :has_star KEY
+  if not errorlevel 1 set "KEY_ENV=1"
+  goto :list_set_scopes
 )
-rem Only digits but no such number in the list: far more likely a slip than a new key named like that
+rem Only digits, but no such number in the list: more likely a wrong number than a new name
 call :only_digits KEY
-if errorlevel 1 goto :list_set_pick
-echo   !cWarn!There is no key number !KEY! in the list.!c0! Add a new key called !KEY!?
+if errorlevel 1 goto :list_set_name
+echo   !cWarn!The list has no secret number !KEY!.!c0! Add a new secret with the name !KEY!?
 call :confirm
-if not defined CONFIRMED goto :list_home
-:list_set_pick
-echo   !cDim!Key  !c0!!cHead!!KEY!!c0!
+if not defined CONFIRMED goto :list_set_key
+goto :list_set_scopes
+:list_set_name
+rem On the scope in every environment, a name with the environment word of a scope can
+rem change with the scope: token_dev in dev, token_qa in qa
+if not "!L_HOME!"=="compare" goto :list_set_scopes
+if not defined CMP_PAT goto :list_set_scopes
+call :key_env_word
+if not defined _kw goto :list_set_scopes
+echo(
+echo   !cHead!!KEY!!c0! has the environment word !cHead!!_kw!!c0!.
+echo   !cKey![Y]!c0! In each scope, change !_kw! to the environment word of that scope: !cHead!!_kp!!c0!
+echo   !cKey![N]!c0! Use !cHead!!KEY!!c0! in all the scopes
+echo(
+call :menu YN
+if "!MENU_KEY!"=="Y" (
+  set "KEY=!_kp!"
+  set "KEY_ENV=1"
+)
+:list_set_scopes
+echo(
+echo   !cHead!Step 2 of 3: The scopes for !KEY!!c0!
+if defined KEY_ENV echo   In each scope, * is the environment word of that scope.
 call :pick_scopes keys
 if errorlevel 1 goto :list_home
-call :screen "Add or update !KEY! in !T_N! scopes"
+call :screen "Add or update !KEY! in !T_NS!"
 echo(
-echo   !cDim!Checking which of them have !KEY! already - one call per scope.!c0!
+echo   !cDim!BrickBat reads the secret names in each scope. It makes one call for each scope.!c0!
+if defined KEY_ENV echo   !cDim!In each scope, * is the environment word of that scope.!c0!
 echo(
 for /l %%i in (1,1,!T_N!) do call :list_set_row %%i
-if defined _akv echo   !cDim!Left out - Azure Key Vault scopes get their secrets in the Key Vault:!_akv!!c0!
+if defined _akv call :akv_note
+if defined _noenv call :noenv_note
 echo(
-echo   !cKey![T]!c0! Type or paste a value for each scope - asked once per scope, hidden
-echo   !cKey![F]!c0! The same value for every scope, read from a file
+echo   !cHead!Step 3 of 3: The value!c0!
+echo   !cKey![T]!c0! Type or paste a value for each scope. BrickBat asks one time for each scope.
+echo   !cKey![F]!c0! Read one value from a file, for all the scopes.
 echo   !cKey![B]!c0! Back
 echo(
 call :menu TFB
@@ -666,57 +708,80 @@ if errorlevel 1 goto :list_home
 set "T_MODE=file"
 :list_set_go
 echo(
-echo   Add or update !cHead!!KEY!!c0! in these !T_N! scopes?
+echo   Add or update !cHead!!KEY!!c0! in !T_NS!?
 call :confirm
 if not defined CONFIRMED goto :list_home
 if "!T_MODE!"=="typed" (
   echo(
   call :typed_intro
-  echo   !cDim!It asks once for each scope, named just above its prompt.!c0!
+  echo   !cDim!BrickBat asks one time for each scope. The scope is above each prompt.!c0!
 )
 set "T_OK=0"
 set "T_FAIL="
 for /l %%i in (1,1,!T_N!) do call :list_set_one %%i
 echo(
+rem The name can have * for the environment word, so say "the secret"
 if "!T_OK!"=="!T_N!" (
-  echo   !cOk!Saved !KEY! in all !T_N! scopes.!c0!
+  echo   !cOk!BrickBat saved the secret in !T_NS!.!c0!
 ) else (
-  echo   !cWarn!Saved !KEY! in !T_OK! of !T_N! scopes. Not saved in:!T_FAIL!!c0!
+  if "!T_OK!"=="0" (
+    echo   !cErr!BrickBat did not save the secret.!c0!
+  ) else (
+    echo   !cWarn!BrickBat saved the secret in !T_OK! of !T_N! scopes.!c0!
+  )
+  echo   !cWarn!Not saved in:!T_FAIL!!c0!
 )
 if "!T_MODE!"=="typed" if not "!T_OK!"=="0" call :clear_clipboard
 call :pause_any
 goto :list_after
 
 :list_set_row
-rem %1 = target number. One call: does that scope have KEY already?
+rem %1 = target number. One call: is the secret in that scope now? -> T_KEY_%1 = the secret
+rem name in that scope. Secret names are not case-sensitive, so a secret there keeps its name
 call :list_get !T_E_%~1!
+set "_ew="
+if defined KEY_ENV for %%e in (!T_E_%~1!) do set "_ew=!L_ENV_%%e!"
+set "_tk=!KEY!"
+if defined _ew (
+  call :fill_pat "!KEY!" "!_ew!"
+  set "_tk=!_fp!"
+)
 call :load_secrets "!SP!" "!SCOPE!"
 if errorlevel 1 (
-  set "_st=!cWarn!could not check: !SE_ERR!!c0!"
+  set "_st=!cWarn!cannot read the secrets: !SE_ERR!!c0!"
 ) else (
-  set "_st=!cOk!new key!c0!"
-  for /l %%k in (1,1,!SE_N!) do if /i "!SE_NAME_%%k!"=="!KEY!" set "_st=!cWarn!replaces the current value!c0!"
+  call :env_patterns "!_ew!"
+  set "_st=!cOk!new secret!c0!"
+  for /l %%k in (1,1,!SE_N!) do if /i "!SE_CK_%%k!"=="!KEY!" (
+    set "_tk=!SE_NAME_%%k!"
+    set "_st=!cWarn!replaces the value!c0!"
+  )
 )
+set "T_KEY_%~1=!_tk!"
+if not "!_tk!"=="!KEY!" set "_st=!_tk!: !_st!"
 call :plan_row %~1
 exit /b 0
 
 :list_set_one
-rem %1 = target number. Saves KEY there - one call
+rem %1 = target number. Saves the secret there with its name in that scope - one call
 call :list_get !T_E_%~1!
+set "_k0=!KEY!"
+set "KEY=!T_KEY_%~1!"
 echo(
-echo   !cHead!!SP!!c0!  !SCOPE!  !cDim!%~1 of !T_N!!c0!
+echo   !cHead!!SP!!c0!  !SCOPE!  !KEY!  !cDim!%~1 of !T_N!!c0!
 if "!T_MODE!"=="file" (
   set "_rc=0"
   databricks secrets put-secret "!SCOPE!" "!KEY!" -p "!SP!" --log-level error < "!VFILE!" || set "_rc=1"
 ) else (
   call :put_typed
 )
+set "KEY=!_k0!"
 if "!_rc!"=="0" (
   set /a T_OK+=1
   echo   !cOk!Saved.!c0!
 ) else (
   set "T_FAIL=!T_FAIL! !SP!:!SCOPE!"
-  echo   !cErr!Not saved - see the message above.!c0!
+  echo   !cErr!Not saved. Read the message above.!c0!
 )
 exit /b 0
 
@@ -820,13 +885,28 @@ if "!DBX_RC!"=="0" (
 exit /b 0
 
 :pick_scopes
-rem %1 = keys leaves out Azure Key Vault scopes, whose secrets live in the Key Vault.
-rem Asks for numbers from the list shown -> T_N and T_E_i, the entry numbers. errorlevel 1 = back
+rem %1 = keys leaves out Azure Key Vault scopes, whose secrets are in the Key Vault.
+rem Asks for numbers from the list shown -> T_N and T_E_i, the entry numbers, and T_NS, the
+rem count as text: 1 scope or 3 scopes. errorlevel 1 = back
 set "_vis= "
-for /f "usebackq delims=" %%n in ("%VISF%") do set "_vis=!_vis!%%n "
+set "_ex="
+set "_exn=0"
+for /f "usebackq delims=" %%n in ("%VISF%") do (
+  set "_vis=!_vis!%%n "
+  if !_exn! lss 2 set "_ex=!_ex! %%n"
+  set /a _exn+=1
+)
+rem On the scope in every environment, the list is far above. Show it again - no CLI calls
+if "!L_HOME!"=="compare" (
+  echo(
+  call :list_print
+  echo(
+)
+echo   Type the numbers of the scopes, with a space between them. For example:!_ex!
+echo   Type A for all the scopes.
 :pick_scopes_ask
 set "_in="
-set /p "_in=!c0!   Scope numbers from the list, separated by spaces (A = all, blank = back): "
+set /p "_in=!c0!   Scope numbers (blank = back): "
 if not defined _in exit /b 1
 set "_in=!_in:"=!"
 call :trim_var _in
@@ -835,23 +915,38 @@ if /i "!_in!"=="A" set "_in=!_vis!"
 rem Only digits, spaces and commas - a for loop would read * and ? as file patterns. The space
 rem must be the last character of the options, and eol is a delimiter so no line is skipped
 for /f "eol=, delims=0123456789, " %%x in ("!_in!") do (
-  echo   !cErr!Type numbers from the list, like 3 6 8, or A for all.!c0!
+  echo   !cErr!Type only scope numbers from the list, or A for all.!c0!
   goto :pick_scopes_ask
 )
 set "T_N=0"
 set "_bad="
 set "_akv="
+set "_noenv="
 for %%t in (!_in!) do (
   if "!_vis: %%t =!"=="!_vis!" (set "_bad=!_bad! %%t") else call :pick_scopes_add %%t %1
 )
 if defined _bad (
-  echo   !cErr!Not in the list:!_bad!!c0!
+  echo   !cErr!These numbers are not in the list:!_bad!!c0!
   goto :pick_scopes_ask
 )
 if "!T_N!"=="0" (
-  if defined _akv echo   !cDim!Left out - Azure Key Vault scopes get their secrets in the Key Vault:!_akv!!c0!
+  if defined _akv call :akv_note
+  if defined _noenv call :noenv_note
   goto :pick_scopes_ask
 )
+set "T_NS=!T_N! scopes"
+if "!T_N!"=="1" set "T_NS=1 scope"
+exit /b 0
+
+:akv_note
+rem _akv = the Azure Key Vault scopes that pick_scopes left out
+echo   !cDim!Azure Key Vault scopes, not changed:!_akv!!c0!
+echo   !cDim!Add the secrets of these scopes in Azure Key Vault.!c0!
+exit /b 0
+
+:noenv_note
+rem _noenv = the scopes that pick_scopes left out, because their names have no environment word
+echo   !cDim!Scopes without an environment word, not changed:!_noenv!!c0!
 exit /b 0
 
 :pick_scopes_add
@@ -859,6 +954,11 @@ rem %1 = list entry number, %2 = keys or access. Adds it to T_E_i once
 for /l %%i in (1,1,!T_N!) do if "!T_E_%%i!"=="%~1" exit /b 0
 if "%~2"=="keys" if /i "!L_TYPE_%~1!"=="AZURE_KEYVAULT" (
   set "_akv=!_akv! %~1"
+  exit /b 0
+)
+rem A secret name with * needs the environment word of the scope
+if "%~2"=="keys" if defined KEY_ENV if not defined L_ENV_%~1 (
+  set "_noenv=!_noenv! %~1"
   exit /b 0
 )
 set /a T_N+=1
@@ -1361,10 +1461,11 @@ set "CMP_ORIGIN=!SCOPE_ORIGIN!"
 rem The scopes found replace the list of scopes, which the scope page may go back to
 set L_ > "%LSAVEF%" 2>nul
 :compare_run
-rem Q_SCOPE -> every environment's matching scopes in the L list, their keys numbered the same
+rem Q_SCOPE -> every environment's matching scopes in the L list, their secrets numbered the same
 rem in every environment in CK_*, and the screen in CMPF. One call per environment, two per scope
 call :scope_variants "!Q_SCOPE!"
 set "CMP_PAT=!VAR_PAT!"
+call :pat_words
 set "CMP_TITLE=!Q_SCOPE!"
 if defined VAR_PAT set "CMP_TITLE=!VAR_PAT!"
 call :screen "!CMP_TITLE! in every environment"
@@ -1386,7 +1487,7 @@ call :clear_variants
 call :screen "!CMP_TITLE! in every environment"
 echo(
 if defined CMP_PAT (
-  echo   !cDim!* is one of: !ENV_WORDS!!c0!
+  echo   !cDim!* is one of the environment words: !ENV_WORDS!!c0!
   echo(
 )
 type "%CMPF%"
@@ -1396,15 +1497,17 @@ if "!L_N!"=="0" (
   goto :compare_back
 )
 call :list_visible
-echo   !cDim!Keys have the same number in every environment.!c0!
+echo   !cDim!Scope numbers are at the left. Secret numbers are under Secrets.!c0!
+echo   !cDim!A secret has the same number in all environments.!c0!
+if defined CMP_PAT echo   !cDim!Secret names that are different only in the environment word have the same number.!c0!
 echo(
 set "_mk=ORB"
 if !V_N! leq !LOOKUP_LIMIT! (
   set "_mk=UGORB"
-  echo   !cKey![U]!c0! Add or update a key in some or all of these scopes
-  echo   !cKey![G]!c0! Grant or change access in some or all of these scopes
+  echo   !cKey![U]!c0! Add or update a secret in some or all of these scopes
+  echo   !cKey![G]!c0! Give or change access in some or all of these scopes
 )
-echo   !cKey![O]!c0! Open one of them     !cKey![R]!c0! Reload     !cKey![B]!c0! Back
+echo   !cKey![O]!c0! Open a scope     !cKey![R]!c0! Read again     !cKey![B]!c0! Back
 echo(
 call :menu !_mk!
 if "!MENU_KEY!"=="U" goto :list_set
@@ -3179,7 +3282,8 @@ if defined L_ONE (
 exit /b 0
 
 :print_secrets
-rem ROW_IND = indent before each row, ROW_KEYNUM = number keys by _CK_<key> instead of 1, 2, 3
+rem ROW_IND = indent before each row, ROW_KEYNUM = number secrets by _CK_<SE_CK_i> instead of
+rem 1, 2, 3
 if defined SE_ERR (
   echo   !ROW_IND!!cErr!  !SE_ERR!!c0!
   exit /b 0
@@ -3194,7 +3298,7 @@ exit /b 0
 :print_secret_row
 call :ms_to_date "!SE_TS_%~1!"
 set "_num=    %~1"
-if defined ROW_KEYNUM for /f "delims=" %%n in ("!SE_NAME_%~1!") do set "_num=    !_CK_%%n!"
+if defined ROW_KEYNUM for /f "delims=" %%n in ("!SE_CK_%~1!") do set "_num=    !_CK_%%n!"
 set "_nm=!SE_NAME_%~1!"
 call :pad _nm 44
 echo  !ROW_IND!!cKey!!_num:~-4!!c0!  !_nm! !cDim!!_date!!c0!
@@ -3255,6 +3359,18 @@ rem from a copy, so no character in the value can be read as a FOR option or ski
 set "_nd=!%~1!"
 for %%d in (0 1 2 3 4 5 6 7 8 9) do if defined _nd set "_nd=!_nd:%%d=!"
 if defined _nd exit /b 1
+exit /b 0
+
+:has_star
+rem %1 = variable name. errorlevel 0 when its value has a *
+if not defined %~1 exit /b 1
+for /f "delims=*" %%x in ("!%~1!") do if "%%x"=="!%~1!" exit /b 1
+exit /b 0
+
+:upper
+rem %1 = variable name, not empty -> its value in capital letters. The replace of !x:a=A! is
+rem not case-sensitive, so each small letter becomes the capital letter
+for %%u in (A B C D E F G H I J K L M N O P Q R S T U V W X Y Z) do set "%~1=!%~1:%%u=%%u!"
 exit /b 0
 
 :is_guid
@@ -3410,33 +3526,123 @@ exit /b 0
 
 :compare_show
 rem %1 = the scope's number in SC of environment _p. Adds it to the L list and shows it with
-rem its keys, numbered the same in every environment, and its access - two calls
+rem its secrets, numbered the same in every environment, and its access - two calls.
+rem L_ENV_n = the environment word in the scope name. Secret names that are different only
+rem in that word get the same number: token_dev in dev and token_qa in qa are token_*
 set /a L_N+=1
 set "L_PROF_!L_N!=!_p!"
 set "L_SCOPE_!L_N!=!SC_NAME_%~1!"
 set "L_TYPE_!L_N!=!SC_TYPE_%~1!"
-set "_num=    !L_N!"
-set "_ty="
-if /i "!SC_TYPE_%~1!"=="AZURE_KEYVAULT" set "_ty=  !cDim!Azure Key Vault!c0!"
-echo  !cKey!!_num:~-4!!c0!  !cHead!!SC_NAME_%~1!!c0!!_ty!
+set "_ew="
+if defined CMP_PAT for /f "delims=" %%s in ("!SC_NAME_%~1!") do set "_ew=!_EW_%%s!"
+set "L_ENV_!L_N!=!_ew!"
+call :scope_head !L_N! "!SC_NAME_%~1!" "!SC_TYPE_%~1!"
 call :load_secrets "!_p!" "!SC_NAME_%~1!"
-for /l %%k in (1,1,!SE_N!) do if not defined _CK_!SE_NAME_%%k! (
-  set /a CK_N+=1
-  set "CK_NAME_!CK_N!=!SE_NAME_%%k!"
-  set "_CK_!SE_NAME_%%k!=!CK_N!"
+call :env_patterns "!_ew!"
+for /l %%k in (1,1,!SE_N!) do for /f "delims=" %%c in ("!SE_CK_%%k!") do (
+  if not defined _CK_%%c (
+    set /a CK_N+=1
+    set "CK_NAME_!CK_N!=%%c"
+    set "_CK_%%c=!CK_N!"
+  )
 )
-set "ROW_IND=      "
-echo   !cDim!      Keys!c0!
 set "ROW_KEYNUM=1"
-call :print_secrets
+call :scope_parts "!_p!" "!SC_NAME_%~1!"
 set "ROW_KEYNUM="
-call :load_acls "!_p!" "!SC_NAME_%~1!"
+exit /b 0
+
+:scope_head
+rem %1 = number, %2 = scope name, %3 = scope type. The scope's row
+set "_num=    %~1"
+set "_ty="
+if /i "%~3"=="AZURE_KEYVAULT" set "_ty=  !cDim!Azure Key Vault!c0!"
+echo  !cKey!!_num:~-4!!c0!  !cHead!%~2!c0!!_ty!
+exit /b 0
+
+:scope_parts
+rem %1 = profile, %2 = scope, after load_secrets. Shows its secrets, then reads and shows its
+rem access - one call
+set "ROW_IND=      "
+echo   !cDim!      Secrets!c0!
+call :print_secrets
+call :load_acls "%~1" "%~2"
 echo   !cDim!      Access!c0!
 set "ROW_NONUM=1"
 call :print_acls
 set "ROW_NONUM="
 set "ROW_IND="
 echo(
+exit /b 0
+
+:env_patterns
+rem %1 = the environment word of the scope, after load_secrets -> SE_CK_i = the secret name
+rem with that word as *, or the name itself when it has no such word or is only that word
+for /l %%k in (1,1,!SE_N!) do set "SE_CK_%%k=!SE_NAME_%%k!"
+if "%~1"=="" exit /b 0
+for /l %%k in (1,1,!SE_N!) do (
+  set "_es=.!SE_NAME_%%k!."
+  for %%p in (1 2) do for %%l in (. _ -) do for %%r in (. _ -) do set "_es=!_es:%%l%~1%%r=%%l*%%r!"
+  if not "!_es!"==".*." set "SE_CK_%%k=!_es:~1,-1!"
+)
+exit /b 0
+
+:key_env_word
+rem Has KEY the environment word of a scope in the L list? -> _kw = that word, _kp = KEY with
+rem the word as *. Else _kw is empty
+set "_kw="
+set "_kp="
+for /l %%i in (1,1,!L_N!) do if not defined _kw if defined L_ENV_%%i call :key_env_try "!L_ENV_%%i!"
+exit /b 0
+
+:key_env_try
+rem %1 = an environment word
+set "_ks=.!KEY!."
+for %%p in (1 2) do for %%l in (. _ -) do for %%r in (. _ -) do set "_ks=!_ks:%%l%~1%%r=%%l*%%r!"
+if "!_ks!"==".!KEY!." exit /b 0
+if "!_ks!"==".*." exit /b 0
+set "_kw=%~1"
+set "_kp=!_ks:~1,-1!"
+exit /b 0
+
+:pat_words
+rem CMP_PAT = the scope name with * for the environment word -> _EW_<scope name> = the word,
+rem for each word in ENV_WORDS. No CLI calls
+for %%n in (!EW_LIST!) do set "_EW_%%n="
+set "EW_LIST="
+if not defined CMP_PAT exit /b 0
+for %%w in (!ENV_WORDS!) do (
+  call :fill_pat "!CMP_PAT!" %%w
+  if not defined _EW_!_fp! (
+    set "_EW_!_fp!=%%w"
+    set "EW_LIST=!EW_LIST! !_fp!"
+  )
+)
+exit /b 0
+
+:fill_pat
+rem %1 = a name with * for the environment word, %2 = a word -> _fp = the name with the word
+rem in place of *. When the name has no small letters, the word is in capitals too
+set "_fw=%~2"
+set "_fu=%~1"
+call :upper _fu
+if "!_fu!"=="%~1" call :upper _fw
+rem # on each side, so a * at the start or end is not lost
+set "_fr=#%~1#"
+set "_fp="
+:fill_pat_loop
+set "_fa="
+set "_fb="
+for /f "tokens=1,* delims=*" %%a in ("!_fr!") do (
+  set "_fa=%%a"
+  set "_fb=%%b"
+)
+set "_fp=!_fp!!_fa!"
+if defined _fb (
+  set "_fp=!_fp!!_fw!"
+  set "_fr=!_fb!"
+  goto :fill_pat_loop
+)
+set "_fp=!_fp:~1,-1!"
 exit /b 0
 
 :scope_variants
