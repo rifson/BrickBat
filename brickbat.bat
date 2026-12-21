@@ -384,7 +384,7 @@ echo(
 winget upgrade --id Databricks.DatabricksCLI -e
 echo(
 echo   !cDim!If winget installed a new version, close this window. Then start BrickBat again.!c0!
-echo   !cDim!After a major upgrade, a profile can show Not logged in. Then log in again with L.!c0!
+echo   !cDim!After a major upgrade, a profile can show Not logged in. To log in again, press L.!c0!
 call :pause_any
 goto :main
 
@@ -905,7 +905,7 @@ echo   !cHead!!SP!!c0!  !SCOPE!
 call :acl_apply
 if "!DBX_RC!"=="0" (
   set /a T_OK+=1
-  echo   !cOk!Done.!c0!
+  echo   !cOk!BrickBat gave the access.!c0!
 ) else (
   call :show_err
   if defined ACL_LOST (set "T_LOST=!T_LOST! !SP!:!SCOPE!") else set "T_FAIL=!T_FAIL! !SP!:!SCOPE!"
@@ -1620,34 +1620,34 @@ rem ============================================================================
 if "!DBX_KIND!"=="account" (
   call :screen "Tables"
   echo(
-  echo   !cWarn!!DBX_PROFILE! is an account console profile.!c0! Tables live in workspaces,
-  echo   so switch to a workspace profile first.
+  echo   !cWarn!!DBX_PROFILE! is an account console profile.!c0! Tables are in workspaces.
+  echo   Switch to a workspace profile with P on the front page.
   call :pause_any
   goto :main
 )
 call :screen "Tables"
 call :wh_load
 echo(
-echo   !cDim!Tables are named catalog.schema.table. Open one to see its basics and its history, change!c0!
-echo   !cDim!its retention or make it append-only. Retention is set per Delta table: how far back its!c0!
-echo   !cDim!history goes, and how long VACUUM keeps files it no longer uses.!c0!
+echo   !cDim!The full name of a table is catalog.schema.table. Open a table to see its basics and history.!c0!
+echo   !cDim!On the table page, you can change the retention and turn append-only on or off.!c0!
+echo   !cDim!The retention sets the days of history and the days that VACUUM keeps the deleted files.!c0!
 echo(
 echo   !cKey![1]!c0! Browse catalogs and schemas in !cHead!!DBX_PROFILE!!c0!
 echo   !cKey![2]!c0! Search tables by name
-echo   !cKey![3]!c0! Open by name - a catalog, a schema or a table
-echo   !cKey![4]!c0! Dropped tables - find one and bring it back, or set how long they are kept
-echo   !cKey![W]!c0! Pick the SQL warehouse for changes and the history
+echo   !cKey![3]!c0! Open a catalog, a schema or a table by name
+echo   !cKey![4]!c0! Dropped tables: recover a table, or set how long Databricks keeps dropped tables
+echo   !cKey![W]!c0! Select the SQL warehouse for changes and the history
 echo   !cKey![B]!c0! Back
 echo(
 echo   !cDim!SQL WAREHOUSE!c0!
 if defined WH_ID (
   echo   !WH_NAME!  !cDim!!WH_ID!!c0!
 ) else (
-  echo   !cDim!  None picked yet - BrickBat asks for one the first time it needs one.!c0!
+  echo   !cDim!  None selected. BrickBat asks you to select one when it must use a warehouse.!c0!
 )
 echo(
-echo   !cDim!Browsing and searching need no warehouse. Changes and the history run as SQL on it,!c0!
-echo   !cDim!and a stopped warehouse starts for that.!c0!
+echo   !cDim!BrickBat uses SQL on the warehouse for changes, for the history and for dropped tables.!c0!
+echo   !cDim!If the warehouse is stopped, it starts.!c0!
 echo(
 call :menu 1234WB
 if "!MENU_KEY!"=="1" goto :tb_catalogs
@@ -1666,7 +1666,7 @@ rem ---- browse: catalogs, then schemas, then the tables of one schema - one cal
 set "TB_VIA=browse"
 call :screen "Catalogs in !DBX_PROFILE!"
 echo(
-echo   !cDim!Loading catalogs...!c0!
+echo   !cDim!BrickBat reads the catalogs.!c0!
 call :load_catalogs
 if errorlevel 1 (
   echo(
@@ -1676,7 +1676,7 @@ if errorlevel 1 (
 )
 if "!CA_N!"=="0" (
   echo(
-  echo   No catalogs, or you are not allowed to see any.
+  echo   This workspace has no catalogs, or you do not have permission to see them.
   call :pause_any
   goto :tables_menu
 )
@@ -1695,7 +1695,7 @@ set "TB_CAT=!CA_NAME_%PICK%!"
 :tb_schemas
 call :screen "Schemas in !TB_CAT!"
 echo(
-echo   !cDim!Loading schemas...!c0!
+echo   !cDim!BrickBat reads the schemas.!c0!
 call :load_schemas "!TB_CAT!"
 if errorlevel 1 (
   echo(
@@ -1705,7 +1705,7 @@ if errorlevel 1 (
 )
 if "!SH_N!"=="0" (
   echo(
-  echo   No schemas in !TB_CAT! that you can see.
+  echo   There are no schemas in !TB_CAT!, or you do not have permission to see them.
   call :pause_any
   goto :tb_up_cat
 )
@@ -1723,7 +1723,7 @@ set "TB_SCH=!SH_NAME_%PICK%!"
 :tb_tables
 call :screen "Tables in !TB_CAT!.!TB_SCH!"
 echo(
-echo   !cDim!Loading the tables and their retention...!c0!
+echo   !cDim!BrickBat reads the tables and their retention.!c0!
 call :load_tables "!TB_CAT!" "!TB_SCH!"
 if errorlevel 1 (
   echo(
@@ -1733,7 +1733,7 @@ if errorlevel 1 (
 )
 if "!TL_N!"=="0" (
   echo(
-  echo   No tables in !TB_CAT!.!TB_SCH! that you can see.
+  echo   There are no tables in !TB_CAT!.!TB_SCH!, or you do not have permission to see them.
   call :pause_any
   goto :tb_up_sch
 )
@@ -1746,41 +1746,42 @@ rem ---- search table names - one call per catalog -----------------------------
 :tb_search
 call :screen "Search tables by name"
 echo(
-echo   !cDim!Finds tables, views and other objects whose name contains what you type.!c0!
+echo   !cDim!BrickBat finds tables, views and other objects from part of the name.!c0!
+:tb_search_ask
 set "Q_TAB="
-set /p "Q_TAB=!c0!   Table name contains (blank = back): "
+set /p "Q_TAB=!c0!   Part of the table name (blank = back): "
 if not defined Q_TAB goto :tables_menu
 set "Q_TAB=!Q_TAB:"=!"
-if not defined Q_TAB goto :tables_menu
-set "Q_TAB=!Q_TAB: =!"
+call :trim_var Q_TAB
 if not defined Q_TAB goto :tables_menu
 call :bad_chars Q_TAB ""
 if errorlevel 1 if "!Q_TAB:.=!"=="!Q_TAB!" goto :tb_search_cat
-echo   !cErr!Type part of the table name only - letters, digits, - and _, without dots.!c0!
-call :pause_any
-goto :tb_search
+echo   !cErr!Type only part of the table name, without the catalog and the schema.!c0!
+echo   !cErr!Use letters, digits, - and _ only. The text cannot start with -.!c0!
+goto :tb_search_ask
 :tb_search_cat
 rem Unity Catalog keeps names in lower case
 for %%c in (a b c d e f g h i j k l m n o p q r s t u v w x y z) do set "Q_TAB=!Q_TAB:%%c=%%c!"
 echo(
-echo   !cDim!Searching every catalog costs one call per catalog.!c0!
+echo   Type a catalog name to search in that catalog only.
+echo   !cDim!To search all the catalogs, BrickBat makes one call for each catalog.!c0!
+:tb_search_cat_ask
 set "Q_CAT="
-set /p "Q_CAT=!c0!   Only in catalog (blank = every catalog): "
+set /p "Q_CAT=!c0!   Catalog name (blank = all the catalogs): "
 if defined Q_CAT set "Q_CAT=!Q_CAT:"=!"
-if defined Q_CAT set "Q_CAT=!Q_CAT: =!"
+if defined Q_CAT call :trim_var Q_CAT
 if defined Q_CAT (
   set "_ok="
   call :bad_chars Q_CAT ""
   if errorlevel 1 if "!Q_CAT:.=!"=="!Q_CAT!" set "_ok=1"
   if not defined _ok (
-    echo   !cErr!Type one catalog name - letters, digits, - and _, without dots.!c0!
-    call :pause_any
-    goto :tb_search
+    echo   !cErr!Type one catalog name. Use letters, digits, - and _ only.!c0!
+    goto :tb_search_cat_ask
   )
   for %%c in (a b c d e f g h i j k l m n o p q r s t u v w x y z) do set "Q_CAT=!Q_CAT:%%c=%%c!"
 )
 echo(
-echo   !cDim!Searching...!c0!
+echo   !cDim!BrickBat searches the tables.!c0!
 set "TL_N=0"
 set "_tskipis=1"
 set "_tk="
@@ -1801,12 +1802,12 @@ call :tl_add_catalog "!Q_CAT!"
 set "_tskipis="
 if not "!TL_N!"=="0" goto :tb_search_found
 echo(
-echo   No table names contain !Q_TAB!.
+echo   BrickBat did not find a table with !Q_TAB! in the name.
 call :pause_any
 goto :tables_menu
 :tb_search_found
-set "TL_TITLE=Tables matching !Q_TAB!"
-if defined Q_CAT set "TL_TITLE=Tables in !Q_CAT! matching !Q_TAB!"
+set "TL_TITLE=Tables with !Q_TAB! in the name"
+if defined Q_CAT set "TL_TITLE=Tables in !Q_CAT! with !Q_TAB! in the name"
 set "TL_FILTER="
 set "TL_BACK=menu"
 if not "!TL_N!"=="1" goto :tl_show
@@ -1819,17 +1820,17 @@ rem ---- open a table by its full name - one call ------------------------------
 :tb_open_name
 call :screen "Open by name"
 echo(
-echo   Type as much of the name as you know: a catalog, catalog.schema or catalog.schema.table.
-echo   !cDim!For example  main                a catalog - pick or search its schemas!c0!
-echo   !cDim!             main.sales          a schema - its tables and their retention!c0!
-echo   !cDim!             main.sales.orders   a table!c0!
+echo   Type the name of a catalog, a schema or a table. Put a dot between the names.
+echo   !cDim!For example  main                a catalog. BrickBat shows its schemas.!c0!
+echo   !cDim!             main.sales          a schema. BrickBat shows its tables.!c0!
+echo   !cDim!             main.sales.orders   a table. BrickBat opens it.!c0!
 echo(
+:tb_open_name_ask
 set "_in="
 set /p "_in=!c0!   Name (blank = back): "
 if not defined _in goto :tables_menu
 set "_in=!_in:"=!"
-if not defined _in goto :tables_menu
-set "_in=!_in: =!"
+call :trim_var _in
 if not defined _in goto :tables_menu
 if "!_in:~-1!"=="." set "_in=!_in:~0,-1!"
 if not defined _in goto :tables_menu
@@ -1849,9 +1850,9 @@ if defined _ok for /f "tokens=1-4 delims=." %%a in ("!_in!") do (
 if defined _n4 set "_ok="
 if not defined _n1 set "_ok="
 if not defined _ok (
-  echo   !cErr!Type one to three names with dots between them, like main.sales - letters, digits, - and _.!c0!
-  call :pause_any
-  goto :tb_open_name
+  echo   !cErr!Type one, two or three names with a dot between them, for example main.sales.!c0!
+  echo   !cErr!A name can have letters, digits, - and _ only. It cannot start with -.!c0!
+  goto :tb_open_name_ask
 )
 rem Unity Catalog keeps names in lower case
 for %%c in (a b c d e f g h i j k l m n o p q r s t u v w x y z) do set "_in=!_in:%%c=%%c!"
@@ -1891,31 +1892,31 @@ call :screen "!TL_TITLE!"
 echo(
 call :tl_visible
 if "!V_N!"=="0" (
-  echo   !cDim!No table names in this list contain !TL_FILTER!.!c0!
+  echo   !cDim!No table in this list has !TL_FILTER! in the name.!c0!
 ) else (
   echo   !cDim!     Table                                                Type       History       Deleted files!c0!
   for /f "usebackq delims=" %%n in ("%VISF%") do call :tl_row %%n
 )
 echo(
 if defined TL_FILTER (
-  echo   !cDim!Filter: !TL_FILTER!  -  !V_N! of !TL_N! tables shown!c0!
+  echo   !cDim!Filter: !TL_FILTER!   Shown: !V_N! of !TL_N! tables!c0!
 ) else (
   echo   !cDim!!TL_N! tables!c0!
 )
 set "_unk="
 for /f "usebackq delims=" %%n in ("%VISF%") do if not defined TL_KNOWN_%%n set "_unk=1"
-if defined _unk echo   !cDim!? = not read yet. Opening a table or changing its retention reads it.!c0!
+if defined _unk echo   !cDim!? = not read. BrickBat reads it when you open the table or change the retention.!c0!
 echo(
 if "!V_N!"=="0" goto :tl_menu_empty
 echo   !cKey![O]!c0! Open a table     !cKey![F]!c0! Filter by name     !cKey![B]!c0! Back
 echo   !cKey![R]!c0! Change the retention of some or all of these tables
 set "_mk=OFBR"
 if defined _unk if !V_N! leq !LOOKUP_LIMIT! (
-  echo   !cKey![V]!c0! Read the retention of these !V_N! tables - one call each
+  echo   !cKey![V]!c0! Read the retention of these !V_N! tables. BrickBat makes one call for each table.
   set "_mk=!_mk!V"
 )
 if "!TL_BACK!"=="schemas" (
-  echo   !cKey![U]!c0! Dropped tables in !TB_CAT!.!TB_SCH! - bring one back, or set how long they are kept
+  echo   !cKey![U]!c0! Dropped tables in !TB_CAT!.!TB_SCH!: recover a table, or set how long Databricks keeps them
   set "_mk=!_mk!U"
 )
 echo(
@@ -1953,7 +1954,7 @@ goto :tp
 :tl_filter
 echo(
 set "_in="
-set /p "_in=!c0!   Table name contains (blank = show the whole list): "
+set /p "_in=!c0!   Part of the table name (blank = show all the tables): "
 if defined _in set "_in=!_in:"=!"
 call :trim_var _in
 set "TL_FILTER=!_in!"
@@ -2037,18 +2038,18 @@ for %%e in (!_e!) do (
   set "_kn=!TL_KNOWN_%%e!"
 )
 if not defined _kn (
-  echo  !cKey!!_num:~-4!!c0!  !_tfn!  !cWarn!cannot read, no change!c0!
+  echo  !cKey!!_num:~-4!!c0!  !_tfn!  !cWarn!BrickBat could not read it. No change.!c0!
   if defined TI_ERR echo        !cWarn!!TI_ERR!!c0!
   exit /b 0
 )
 call :tl_alterable !_e!
 if errorlevel 1 (
-  echo  !cKey!!_num:~-4!!c0!  !_tfn!  !cDim!!_why!, no change!c0!
+  echo  !cKey!!_num:~-4!!c0!  !_tfn!  !cDim!It is a !_why!. No change.!c0!
   exit /b 0
 )
 call :ret_plan
 if not defined _chg (
-  echo  !cKey!!_num:~-4!!c0!  !_tfn!  !cDim!has this retention now, no change!c0!
+  echo  !cKey!!_num:~-4!!c0!  !_tfn!  !cDim!It has this retention now. No change.!c0!
   exit /b 0
 )
 set "T_DO_%~1=1"
@@ -2075,7 +2076,7 @@ if "!_rc!"=="0" (
   set /a T_OK+=1
   set "TL_LOG_!_e!=!_nl!"
   set "TL_DEL_!_e!=!_nd!"
-  echo   !cOk!Done.!c0!
+  echo   !cOk!BrickBat changed the retention.!c0!
 ) else (
   set "T_FAIL=!T_FAIL! !_tfn!"
   echo   !cErr!!SQL_ERR!!c0!
@@ -2086,13 +2087,13 @@ rem ---- one table: its basics, its retention and actions ----------------------
 :tp
 call :screen "Table !TP_NAME!"
 echo(
-echo   !cDim!Loading !TP_NAME!...!c0!
+echo   !cDim!BrickBat reads !TP_NAME!.!c0!
 call :load_table "!TP_NAME!"
 if not errorlevel 1 goto :tp_loaded
 echo(
 call :show_err tables
 echo(
-echo   !cKey![L]!c0! Try again     !cKey![B]!c0! Back
+echo   !cKey![L]!c0! Read again     !cKey![B]!c0! Back
 echo(
 call :menu LB
 if "!MENU_KEY!"=="L" goto :tp
@@ -2118,27 +2119,27 @@ if defined _date echo   !cDim!Updated      !c0!!_date!!_by!
 if defined TI_LOC echo   !cDim!Location     !c0!!TI_LOC!
 if defined TI_COMMENT echo   !cDim!Comment      !c0!!TI_COMMENT!
 if not "!TC_N!"=="0" echo   !cDim!Columns      !c0!!TC_N!  !cDim!C lists them!c0!
-if /i "!TI_PO!"=="ENABLE" echo   !cDim!Maintenance  !c0!predictive optimization on  !cDim!Databricks runs VACUUM on it, using the retention below!c0!
-if /i "!TI_PO!"=="DISABLE" echo   !cDim!Maintenance  !c0!predictive optimization off  !cDim!old files go only when someone runs VACUUM!c0!
+if /i "!TI_PO!"=="ENABLE" echo   !cDim!Maintenance  !c0!predictive optimization on  !cDim!Databricks runs VACUUM with the retention below.!c0!
+if /i "!TI_PO!"=="DISABLE" echo   !cDim!Maintenance  !c0!predictive optimization off  !cDim!VACUUM runs only when a user starts it.!c0!
 echo(
 echo   !cHead!RETENTION!c0!
 call :can_retain "!TI_TYPE!" "!TI_FMT!"
 if errorlevel 1 (
-  echo   !cDim!  Retention is set on Delta tables only - this is a !_why!.!c0!
-  if /i "!TI_TYPE!"=="STREAMING_TABLE" echo   !cDim!  Its pipeline manages it, so set the table properties in the pipeline.!c0!
-  if /i "!TI_TYPE!"=="MATERIALIZED_VIEW" echo   !cDim!  Its pipeline manages it, so set the table properties in the pipeline.!c0!
+  echo   !cDim!  Only Delta tables have a retention. This is a !_why!.!c0!
+  if /i "!TI_TYPE!"=="STREAMING_TABLE" echo   !cDim!  A pipeline manages this table. Set the table properties in the pipeline.!c0!
+  if /i "!TI_TYPE!"=="MATERIALIZED_VIEW" echo   !cDim!  A pipeline manages this table. Set the table properties in the pipeline.!c0!
   goto :tp_menu
 )
 call :ret_cell "!TI_LOG!" 30 10
 set "_tag="
 if not defined TI_LOG set "_tag=default"
 call :pad _tag 9
-echo   !cDim!History        !c0!!_cell!!cDim!!_tag!time travel and DESCRIBE HISTORY reach back this far!c0!
+echo   !cDim!History        !c0!!_cell!!cDim!!_tag!time travel and DESCRIBE HISTORY go back this far!c0!
 call :ret_cell "!TI_DEL!" 7 10
 set "_tag="
 if not defined TI_DEL set "_tag=default"
 call :pad _tag 9
-echo   !cDim!Deleted files  !c0!!_cell!!cDim!!_tag!VACUUM keeps files the table no longer uses this long!c0!
+echo   !cDim!Deleted files  !c0!!_cell!!cDim!!_tag!VACUUM keeps files that the table does not use this long!c0!
 set "_nl=!TI_LOG!"
 set "_nd=!TI_DEL!"
 call :ret_warn ""
@@ -2148,11 +2149,11 @@ echo   !cHead!WRITES!c0!
 rem Laid out like the retention above: the value, default when the property isn't set, what it means
 set "_o=off"
 set "_oc="
-set "_ad=rows can be added, changed and deleted"
+set "_ad=you can add, change and delete rows"
 if /i "!TI_APP!"=="true" (
   set "_o=on"
   set "_oc=!cWarn!"
-  set "_ad=rows can only be added - UPDATE, DELETE and MERGE that change rows fail"
+  set "_ad=you can only add rows. UPDATE and DELETE fail."
 )
 set "_tag="
 if not defined TI_APP set "_tag=default"
@@ -2170,19 +2171,19 @@ call :can_retain "!TI_TYPE!" "!TI_FMT!"
 if errorlevel 1 goto :tp_menu_hist
 set "_al=Turn append-only on"
 if /i "!TI_APP!"=="true" set "_al=Turn append-only off"
-echo   !cKey![R]!c0! Change retention           !cKey![A]!c0! !_al!
+echo   !cKey![R]!c0! Change the retention       !cKey![A]!c0! !_al!
 set "_mk=!_mk!RA"
 :tp_menu_hist
 call :can_history "!TI_TYPE!" "!TI_FMT!"
 if errorlevel 1 goto :tp_menu_rest
-echo   !cKey![H]!c0! History and files - every action on the table
+echo   !cKey![H]!c0! History and files: all the actions on the table
 set "_mk=!_mk!H"
 :tp_menu_rest
 set "_sch="
 for /f "tokens=1,2 delims=." %%a in ("!TI_NAME!") do set "_sch=%%a.%%b"
 echo   !cKey![C]!c0! Show the columns           !cKey![W]!c0! Open in Catalog Explorer
-if not "!TP_BACK!"=="dropped" echo   !cKey![U]!c0! Dropped tables in !_sch! - bring one back, or set how long they are kept
-echo   !cKey![L]!c0! Reload                     !cKey![B]!c0! Back
+if not "!TP_BACK!"=="dropped" echo   !cKey![U]!c0! Dropped tables in !_sch!: recover a table, or set how long Databricks keeps them
+echo   !cKey![L]!c0! Read again                 !cKey![B]!c0! Back
 echo(
 call :menu !_mk!
 if "!MENU_KEY!"=="R" goto :tp_ret
@@ -2203,7 +2204,7 @@ goto :tables_menu
 :tp_columns
 call :screen "Columns of !TI_NAME!"
 echo(
-if "!TC_N!"=="0" echo   !cDim!No columns listed.!c0!
+if "!TC_N!"=="0" echo   !cDim!There are no columns to show.!c0!
 for /l %%i in (1,1,!TC_N!) do call :column_row %%i
 call :pause_any
 goto :tp_show
@@ -2263,13 +2264,13 @@ rem ---- append-only: the table property delta.appendOnly - one ALTER TABLE ----
 echo(
 call :can_retain "!TI_TYPE!" "!TI_FMT!"
 if errorlevel 1 (
-  echo   !cWarn!Append-only is set on Delta tables only - this is a !_why!.!c0!
+  echo   !cWarn!Only Delta tables have append-only. This is a !_why!.!c0!
   call :pause_any
   goto :tp_show
 )
 call :sql_name "!TI_NAME!"
 if errorlevel 1 (
-  echo   !cErr!BrickBat changes tables whose names use letters, digits, - and _ only.!c0!
+  echo   !cErr!BrickBat cannot change this table. The name must have letters, digits, - and _ only.!c0!
   call :pause_any
   goto :tp_show
 )
@@ -2284,15 +2285,15 @@ if /i "!TI_APP!"=="true" (
 call :screen "Append-only for !TI_NAME!"
 echo(
 if "!_av!"=="true" (
-  echo   With append-only on, rows can only be added to !TI_NAME!.
-  echo   !cDim!UPDATE, DELETE and MERGE that change or remove rows fail, and so does overwriting!c0!
-  echo   !cDim!the table. INSERT, appends, OPTIMIZE and VACUUM still work.!c0!
+  echo   When append-only is on, you can only add rows to !TI_NAME!.
+  echo   !cDim!UPDATE, DELETE and MERGE that change or delete rows fail.!c0!
+  echo   !cDim!An overwrite of the table also fails. INSERT, OPTIMIZE and VACUUM continue to work.!c0!
 ) else (
-  echo   With append-only off, the rows of !TI_NAME! can be changed and deleted again.
+  echo   When append-only is off, you can change and delete the rows of !TI_NAME! again.
 )
 echo(
-echo   !cDim!This runs ALTER TABLE on SQL warehouse !WH_NAME!. It needs you to own the table,!c0!
-echo   !cDim!or have MANAGE on it.!c0!
+echo   !cDim!BrickBat runs ALTER TABLE on the SQL warehouse !WH_NAME!.!c0!
+echo   !cDim!To change the table, you must be its owner or have MANAGE on it.!c0!
 echo   Turn append-only !cHead!!_aw!!c0! for !cHead!!TI_NAME!!c0!?
 call :confirm
 if not defined CONFIRMED goto :tp_show
@@ -2304,7 +2305,7 @@ if errorlevel 1 set "_rf=1"
 echo(
 if defined _rf (
   echo   !cErr!!SQL_ERR!!c0!
-  echo   !cDim!Nothing was changed.!c0!
+  echo   !cDim!BrickBat did not change the table.!c0!
 ) else (
   echo   !cOk!Append-only is !_aw! for !TI_NAME!.!c0!
 )
@@ -2326,19 +2327,19 @@ rem      ALTER SCHEMA ... SET RETAIN DROPPED
 :ud
 call :screen "Dropped tables"
 echo(
-echo   Type where the table was. BrickBat lists the tables dropped there that UNDROP can still
-echo   bring back, and brings back the one you pick.
+echo   Type the catalog or the schema where the table was. You can add part of the table name.
+echo   BrickBat shows the dropped tables that UNDROP can recover. Select a table to recover it.
 echo(
-echo   !cDim!For example  main                every schema in the catalog main!c0!
+echo   !cDim!For example  main                all the schemas in the catalog main!c0!
 echo   !cDim!             main.sales          the schema main.sales!c0!
-echo   !cDim!             main.sales.orders   the tables in main.sales with orders in their name!c0!
+echo   !cDim!             main.sales.orders   the tables in main.sales with orders in the name!c0!
 echo(
+:ud_name_ask
 set "_in="
 set /p "_in=!c0!   Catalog, catalog.schema or catalog.schema.table (blank = back): "
 if not defined _in goto :tables_menu
 set "_in=!_in:"=!"
-if not defined _in goto :tables_menu
-set "_in=!_in: =!"
+call :trim_var _in
 if not defined _in goto :tables_menu
 if "!_in:~-1!"=="." set "_in=!_in:~0,-1!"
 if not defined _in goto :tables_menu
@@ -2349,9 +2350,9 @@ set "_n4="
 if defined _ok for /f "tokens=1-4 delims=." %%a in ("!_in!") do set "_n4=%%d"
 if defined _n4 set "_ok="
 if not defined _ok (
-  echo   !cErr!Type one to three names with dots between them, like main.sales - letters, digits, - and _.!c0!
-  call :pause_any
-  goto :ud
+  echo   !cErr!Type one, two or three names with a dot between them, for example main.sales.!c0!
+  echo   !cErr!A name can have letters, digits, - and _ only. It cannot start with -.!c0!
+  goto :ud_name_ask
 )
 rem Unity Catalog keeps names in lower case
 for %%c in (a b c d e f g h i j k l m n o p q r s t u v w x y z) do set "_in=!_in:%%c=%%c!"
@@ -2383,7 +2384,7 @@ if defined UD_SCH (
 )
 call :screen "Dropped tables in !UD_NAME!"
 echo(
-echo   !cDim!Loading the schemas of !UD_CAT!...!c0!
+echo   !cDim!BrickBat reads the schemas of !UD_CAT!.!c0!
 call :load_schemas "!UD_CAT!"
 if errorlevel 1 (
   echo(
@@ -2397,32 +2398,31 @@ if !DS_N! leq !LOOKUP_LIMIT! goto :dt_read
 :dt_narrow
 call :screen "Dropped tables in !UD_NAME!"
 echo(
-echo   !UD_CAT! has !DS_ALL! schemas. BrickBat looks in up to !LOOKUP_LIMIT! at a time - one SQL statement
-echo   each - so type part of the schema name.
+echo   !UD_CAT! has !DS_ALL! schemas. BrickBat looks in a maximum of !LOOKUP_LIMIT! schemas at a time.
+echo   Type part of the schema name to make the list shorter.
+echo   !cDim!BrickBat runs one SQL statement for each schema.!c0!
 echo   !cDim!LOOKUP_LIMIT at the top of brickbat.bat sets how many.!c0!
 echo(
+:dt_narrow_ask
 set "_in="
-set /p "_in=!c0!   Schema name contains (blank = back): "
+set /p "_in=!c0!   Part of the schema name (blank = back): "
 if defined _in set "_in=!_in:"=!"
 call :trim_var _in
 if not defined _in goto :dt_back
 call :bad_chars _in ""
 if not errorlevel 1 (
-  echo   !cErr!Type letters, digits, - and _ only.!c0!
-  call :pause_any
-  goto :dt_narrow
+  echo   !cErr!Use letters, digits, - and _ only. The text cannot start with -.!c0!
+  goto :dt_narrow_ask
 )
 set "DS_FILTER=!_in!"
 call :dt_schemas
 if "!DS_N!"=="0" (
-  echo   !cErr!No schema names in !UD_CAT! contain !DS_FILTER!.!c0!
-  call :pause_any
-  goto :dt_narrow
+  echo   !cErr!No schema in !UD_CAT! has !DS_FILTER! in the name.!c0!
+  goto :dt_narrow_ask
 )
 if !DS_N! gtr !LOOKUP_LIMIT! (
-  echo   !cErr!!DS_N! schema names contain !DS_FILTER! - type more of the name.!c0!
-  call :pause_any
-  goto :dt_narrow
+  echo   !cErr!!DS_N! schemas have !DS_FILTER! in the name. Type more of the name.!c0!
+  goto :dt_narrow_ask
 )
 
 :dt_read
@@ -2437,9 +2437,10 @@ set "DT_MORE=0"
 set "_done=0"
 if "!DS_N!"=="0" goto :dt_show
 if "!DS_N!"=="1" (
-  echo   !cDim!Reading the dropped tables in !UD_CAT!.!DS_1! on SQL warehouse !WH_NAME!...!c0!
+  echo   !cDim!BrickBat reads the dropped tables in !UD_CAT!.!DS_1! on the SQL warehouse !WH_NAME!.!c0!
 ) else (
-  echo   !cDim!Looking in !DS_N! schemas of !UD_CAT! on SQL warehouse !WH_NAME! - one SQL statement each...!c0!
+  echo   !cDim!BrickBat reads the dropped tables in !DS_N! schemas of !UD_CAT!.!c0!
+  echo   !cDim!It runs one SQL statement for each schema on the SQL warehouse !WH_NAME!.!c0!
 )
 for /l %%s in (1,1,!DS_N!) do call :dt_read_schema %%s
 call :dt_order
@@ -2457,44 +2458,44 @@ if defined UD_SCH (
 for /l %%k in (1,1,!DT_N!) do call :dt_row %%k
 :dt_show_foot
 echo(
-if defined DS_FILTER echo   !cDim!In the !DS_N! schemas of !UD_CAT! whose name contains !DS_FILTER!.!c0!
+if defined DS_FILTER echo   !cDim!In the !DS_N! schemas of !UD_CAT! with !DS_FILTER! in the name.!c0!
 if "!DT_N!"=="0" (
   if "!DS_N!"=="0" (
-    echo   No schemas in !UD_CAT! that you can see.
+    echo   There are no schemas in !UD_CAT!, or you do not have permission to see them.
   ) else if "!DT_BAD!"=="0" (
-    echo   No dropped tables in !UD_NAME! that you can bring back.
+    echo   There are no dropped tables in !UD_NAME! that you can recover.
   )
 ) else if defined DT_FILTER (
-  echo   !cDim!Filter: !DT_FILTER!  -  !_shown! of !DT_N! dropped tables shown, the last one dropped first!c0!
+  echo   !cDim!Filter: !DT_FILTER!   Shown: !_shown! of !DT_N! dropped tables. The last table dropped is first.!c0!
 ) else (
-  echo   !cDim!!DT_N! dropped tables, the last one dropped first!c0!
+  echo   !cDim!!DT_N! dropped tables. The last table dropped is first.!c0!
 )
 if not "!DT_BAD!"=="0" (
   if "!DT_BAD!"=="!DS_N!" (
     echo   !cErr!!DT_ERR!!c0!
-    echo   !cDim!Check the name. Listing dropped tables needs USE CATALOG and USE SCHEMA, and CAN USE on!c0!
-    echo   !cDim!the warehouse.!c0!
+    echo   !cDim!Make sure that the name is correct.!c0!
+    echo   !cDim!To see dropped tables, you must have USE CATALOG, USE SCHEMA and CAN USE on the warehouse.!c0!
   ) else (
-    echo   !cWarn!!DT_BAD! of the !DS_N! schemas could not be read. The first answered:!c0!
+    echo   !cWarn!BrickBat could not read !DT_BAD! of the !DS_N! schemas. The first error:!c0!
     echo   !cWarn!!DT_ERR!!c0!
   )
 )
 if !DT_MORE! gtr 0 (
-  echo   !cDim!BrickBat reads up to !DROPPED_LIMIT! dropped tables per schema, so there may be more than these.!c0!
+  echo   !cDim!BrickBat reads a maximum of !DROPPED_LIMIT! dropped tables in each schema. There can be more.!c0!
   echo   !cDim!DROPPED_LIMIT at the top of brickbat.bat sets how many.!c0!
 )
 if not "!DT_BAD!"=="!DS_N!" (
-  echo   !cDim!Only the ones you may bring back are listed - all of them when you own the schema or its!c0!
-  echo   !cDim!catalog or have MANAGE on the schema, else your own. They can be brought back for 7 days after!c0!
-  echo   !cDim!they were dropped, unless the schema or catalog keeps them for another time - K shows and sets that.!c0!
+  echo   !cDim!BrickBat shows only the dropped tables that you can recover. These are all of them if you own!c0!
+  echo   !cDim!the schema or its catalog, or have MANAGE on the schema. If not, these are only your tables.!c0!
+  echo   !cDim!By default, Databricks keeps dropped tables for 7 days. To see or change this, press K.!c0!
 )
 echo(
 set "_mk=KRB"
 if not "!DT_N!"=="0" (
-  echo   !cKey![U]!c0! Bring one back             !cKey![F]!c0! Filter by name
+  echo   !cKey![U]!c0! Recover a table            !cKey![F]!c0! Filter by name
   set "_mk=UFKRB"
 )
-echo   !cKey![K]!c0! See or set how long tables dropped in !UD_NAME! are kept
+echo   !cKey![K]!c0! See or change how long Databricks keeps dropped tables in !UD_NAME!
 echo   !cKey![R]!c0! Read again                 !cKey![B]!c0! Back
 echo(
 call :menu !_mk!
@@ -2521,15 +2522,15 @@ goto :tp
 
 :dt_filter
 echo(
+:dt_filter_ask
 set "_in="
-set /p "_in=!c0!   Table name contains (blank = show them all): "
+set /p "_in=!c0!   Part of the table name (blank = show all the tables): "
 if defined _in set "_in=!_in:"=!"
 call :trim_var _in
 if defined _in call :bad_chars _in ""
 if defined _in if not errorlevel 1 (
-  echo   !cErr!Type letters, digits, . - and _ only.!c0!
-  call :pause_any
-  goto :dt_show
+  echo   !cErr!Use letters, digits, . - and _ only. The text cannot start with -.!c0!
+  goto :dt_filter_ask
 )
 set "DT_FILTER=!_in!"
 goto :dt_show
@@ -2537,26 +2538,26 @@ goto :dt_show
 rem ---- bring one back: UNDROP ... WITH ID, so the very table picked comes back even when more
 rem      tables of that name were dropped
 :dt_undrop
-call :pick_number !DT_N! "   Number of the table to bring back (blank = back): "
+call :pick_number !DT_N! "   Number of the table to recover (blank = back): "
 if not defined PICK goto :dt_show
 set "DU_I=!DT_O_%PICK%!"
 set "DU_NAME=!DT_FULL_%DU_I%!"
 set "DU_ID=!DT_ID_%DU_I%!"
 set "DU_TYPE=!DT_TYPE_%DU_I%!"
 if defined DT_DONE_%DU_I% (
-  echo   !cDim!!DU_NAME! is back already.!c0!
+  echo   !cDim!BrickBat already recovered !DU_NAME!.!c0!
   call :pause_any
   goto :dt_show
 )
 call :is_guid "!DU_ID!"
 if errorlevel 1 (
-  echo   !cErr!Databricks gave no table id for this one, so BrickBat can't bring it back.!c0!
+  echo   !cErr!BrickBat cannot recover this table. Databricks did not give its table ID.!c0!
   call :pause_any
   goto :dt_show
 )
 set "DU_SQL=UNDROP TABLE WITH ID '!DU_ID!'"
 if /i "!DU_TYPE!"=="MATERIALIZED_VIEW" set "DU_SQL=UNDROP MATERIALIZED VIEW WITH ID '!DU_ID!'"
-call :screen "Bring back !DU_NAME!"
+call :screen "Recover !DU_NAME!"
 echo(
 echo   !cDim!Table        !c0!!cHead!!DU_NAME!!c0!
 call :dt_type "!DU_TYPE!"
@@ -2571,21 +2572,22 @@ if defined DT_OWN_%DU_I% echo   !cDim!Owner        !c0!!DT_OWN_%DU_I%!
 if defined DT_CMT_%DU_I% echo   !cDim!Comment      !c0!!DT_CMT_%DU_I%!
 echo   !cDim!Id           !c0!!DU_ID!
 echo(
-echo   It comes back under its old name, !DU_NAME!.
-echo   !cDim!Primary and foreign keys don't come back - add them again with ALTER TABLE ... ADD CONSTRAINT.!c0!
-if /i "!DU_TYPE!"=="EXTERNAL" echo   !cDim!An external table also needs CREATE EXTERNAL TABLE on its external location.!c0!
+echo   The recovered table has its old name, !DU_NAME!.
+echo   !cDim!UNDROP does not recover primary keys and foreign keys.!c0!
+echo   !cDim!To add them again, use ALTER TABLE ... ADD CONSTRAINT.!c0!
+if /i "!DU_TYPE!"=="EXTERNAL" echo   !cDim!For an external table, you must also have CREATE EXTERNAL TABLE on its external location.!c0!
 set "_pl="
 if /i "!DU_TYPE!"=="MATERIALIZED_VIEW" set "_pl=1"
 if /i "!DU_TYPE!"=="STREAMING_TABLE" set "_pl=1"
 if defined _pl (
-  echo   !cDim!A materialized view or streaming table comes back only when a pipeline made it and that!c0!
-  echo   !cDim!pipeline still exists - not when it was created with Databricks SQL.!c0!
+  echo   !cDim!UNDROP can recover a materialized view or a streaming table only if a pipeline created it,!c0!
+  echo   !cDim!and the pipeline still exists. It cannot recover them if Databricks SQL created them.!c0!
 )
 echo(
-echo   !cDim!This runs !DU_SQL! on SQL warehouse !WH_NAME!.!c0!
-echo   !cDim!It needs you to own the table or have MANAGE on it, with CREATE TABLE on the schema - or!c0!
-echo   !cDim!to own the schema or its catalog.!c0!
-echo   Bring back !cHead!!DU_NAME!!c0!?
+echo   !cDim!BrickBat runs !DU_SQL! on the SQL warehouse !WH_NAME!.!c0!
+echo   !cDim!To recover the table, you must own the schema or its catalog.!c0!
+echo   !cDim!Or, you must own the table or have MANAGE on it, and have CREATE TABLE on the schema.!c0!
+echo   Recover !cHead!!DU_NAME!!c0!?
 call :confirm
 if not defined CONFIRMED goto :dt_show
 echo(
@@ -2595,7 +2597,7 @@ if errorlevel 1 goto :dt_undrop_failed
 set "DT_DONE_!DU_I!=1"
 set "DT_CHANGED=1"
 echo(
-echo   !cOk!!DU_NAME! is back.!c0!
+echo   !cOk!BrickBat recovered !DU_NAME!.!c0!
 goto :dt_undrop_done
 
 :dt_undrop_failed
@@ -2606,15 +2608,15 @@ set "_ae="
 if defined SQL_ERR if not "!SQL_ERR:ALREADY_EXISTS=!"=="!SQL_ERR!" set "_ae=1"
 if defined SQL_ERR if not "!SQL_ERR:already exists=!"=="!SQL_ERR!" set "_ae=1"
 if not defined _ae (
-  echo   !cDim!Nothing was changed.!c0!
+  echo   !cDim!BrickBat did not recover the table.!c0!
   call :pause_any
   goto :dt_show
 )
 echo(
-echo   A table named !DU_NAME! is there now, so the dropped one can't come back under that name.
-echo   Give the one that's there another name first.
+echo   A different table has the name !DU_NAME! now.
+echo   To recover the dropped table, first give a new name to the table that is there now.
 echo(
-echo   !cKey![N]!c0! Rename the !DU_NAME! that's there now, then bring the dropped one back
+echo   !cKey![N]!c0! Rename the table that is there now, then recover the dropped table
 echo   !cKey![B]!c0! Back
 echo(
 call :menu NB
@@ -2628,37 +2630,39 @@ for /f "tokens=1-3 delims=." %%a in ("!DU_NAME!") do (
   set "DR_OLD=%%c"
 )
 echo(
+echo   Type a new name for the table that is there now, in !DR_CAT!.!DR_SCH!.
+:dt_rename_ask
 set "_in="
-set /p "_in=!c0!   New name for the one that's there now, in !DR_CAT!.!DR_SCH! (blank = back): "
+set /p "_in=!c0!   New table name (blank = back): "
 if not defined _in goto :dt_show
 set "_in=!_in:"=!"
-if not defined _in goto :dt_show
-set "_in=!_in: =!"
+call :trim_var _in
 if not defined _in goto :dt_show
 set "_ok="
 call :bad_chars _in ""
 if errorlevel 1 if "!_in:.=!"=="!_in!" set "_ok=1"
 if not defined _ok (
-  echo   !cErr!Type a table name only - letters, digits, - and _, without dots.!c0!
-  goto :dt_rename
+  echo   !cErr!Type only the table name, without the catalog and the schema.!c0!
+  echo   !cErr!Use letters, digits, - and _ only. The name cannot start with -.!c0!
+  goto :dt_rename_ask
 )
 for %%c in (a b c d e f g h i j k l m n o p q r s t u v w x y z) do set "_in=!_in:%%c=%%c!"
 if "!_in!"=="!DR_OLD!" (
-  echo   !cErr!That is its name now - type another one.!c0!
-  goto :dt_rename
+  echo   !cErr!The table has this name now. Type a different name.!c0!
+  goto :dt_rename_ask
 )
 set "DR_NEW=!_in!"
 set "DR_SQL=ALTER TABLE `!DR_CAT!`.`!DR_SCH!`.`!DR_OLD!` RENAME TO `!DR_CAT!`.`!DR_SCH!`.`!DR_NEW!`"
-call :screen "Rename, then bring back !DU_NAME!"
+call :screen "Rename, then recover !DU_NAME!"
 echo(
-echo   The table that's there now becomes !cHead!!DR_CAT!.!DR_SCH!.!DR_NEW!!c0!.
-echo   The dropped one comes back as !cHead!!DU_NAME!!c0!, so jobs, queries and views that use that name
-echo   read the one that came back.
+echo   The table that is there now gets the name !cHead!!DR_CAT!.!DR_SCH!.!DR_NEW!!c0!.
+echo   The recovered table gets the name !cHead!!DU_NAME!!c0!.
+echo   Jobs, queries and views that use this name then read the recovered table.
 echo(
-echo   !cDim!This runs two statements on SQL warehouse !WH_NAME!:!c0!
+echo   !cDim!BrickBat runs two statements on the SQL warehouse !WH_NAME!:!c0!
 echo   !cDim!  !DR_SQL!!c0!
 echo   !cDim!  !DU_SQL!!c0!
-echo   Rename !DU_NAME! to !cHead!!DR_NEW!!c0!, then bring the dropped one back?
+echo   Rename !DU_NAME! to !cHead!!DR_NEW!!c0!, then recover the dropped table?
 call :confirm
 if not defined CONFIRMED goto :dt_show
 echo(
@@ -2667,7 +2671,7 @@ call :sql_run
 if errorlevel 1 (
   echo(
   echo   !cErr!!SQL_ERR!!c0!
-  echo   !cDim!Nothing was changed.!c0!
+  echo   !cDim!BrickBat did not change anything.!c0!
   call :pause_any
   goto :dt_show
 )
@@ -2676,13 +2680,15 @@ set "SQL_STMT=!DU_SQL!"
 call :sql_run
 if errorlevel 1 (
   echo(
-  echo   !cWarn!!DU_NAME! is now named !DR_CAT!.!DR_SCH!.!DR_NEW!, but the dropped one did not come back:!c0!
+  echo   !cWarn!BrickBat renamed !DU_NAME! to !DR_CAT!.!DR_SCH!.!DR_NEW!.!c0!
+  echo   !cWarn!BrickBat could not recover the dropped table:!c0!
   echo   !cErr!!SQL_ERR!!c0!
   goto :dt_rename_undo
 )
 set "DT_DONE_!DU_I!=1"
 echo(
-echo   !cOk!!DU_NAME! is back, and the table that was there is now !DR_CAT!.!DR_SCH!.!DR_NEW!.!c0!
+echo   !cOk!BrickBat recovered !DU_NAME!.!c0!
+echo   !cOk!The other table has the name !DR_CAT!.!DR_SCH!.!DR_NEW! now.!c0!
 :dt_undrop_done
 echo(
 echo   !cKey![O]!c0! Open !DU_NAME!     !cKey![B]!c0! Back to the dropped tables
@@ -2696,15 +2702,15 @@ goto :tp
 
 :dt_rename_undo
 echo(
-echo   !cKey![N]!c0! Give !DR_CAT!.!DR_SCH!.!DR_NEW! its old name back
-echo   !cKey![B]!c0! Back - it keeps the name !DR_NEW!
+echo   !cKey![N]!c0! Rename !DR_NEW! back to !DR_OLD!
+echo   !cKey![B]!c0! Back. The table keeps the name !DR_NEW!.
 echo(
 call :menu NB
 if not "!MENU_KEY!"=="N" goto :dt_show
 set "SQL_STMT=ALTER TABLE `!DR_CAT!`.`!DR_SCH!`.`!DR_NEW!` RENAME TO `!DR_CAT!`.`!DR_SCH!`.`!DR_OLD!`"
 echo(
-echo   !cDim!This runs !SQL_STMT! on SQL warehouse !WH_NAME!.!c0!
-echo   Give it its old name, !cHead!!DU_NAME!!c0!, back?
+echo   !cDim!BrickBat runs !SQL_STMT! on the SQL warehouse !WH_NAME!.!c0!
+echo   Rename the table back to !cHead!!DU_NAME!!c0!?
 call :confirm
 if not defined CONFIRMED goto :dt_show
 echo(
@@ -2714,9 +2720,9 @@ if errorlevel 1 set "_rf=1"
 echo(
 if defined _rf (
   echo   !cErr!!SQL_ERR!!c0!
-  echo   !cDim!It is still named !DR_CAT!.!DR_SCH!.!DR_NEW!.!c0!
+  echo   !cDim!The table still has the name !DR_CAT!.!DR_SCH!.!DR_NEW!.!c0!
 ) else (
-  echo   !cOk!It is named !DU_NAME! again.!c0!
+  echo   !cOk!The table has the name !DU_NAME! again.!c0!
 )
 call :pause_any
 goto :dt_show
@@ -2732,27 +2738,26 @@ if defined UD_SCH (
   set "UD_SQL=ALTER CATALOG `!UD_CAT!`"
   set "UD_WHO=own the catalog, or have MANAGE on it"
 )
-call :screen "How long dropped tables are kept in !UD_NAME!"
+call :screen "How long Databricks keeps dropped tables in !UD_NAME!"
 echo(
-echo   !cDim!Reading how long !UD_NAME! keeps dropped tables...!c0!
+echo   !cDim!BrickBat reads how long Databricks keeps dropped tables in !UD_NAME!.!c0!
 call :ud_now
-call :screen "How long dropped tables are kept in !UD_NAME!"
+call :screen "How long Databricks keeps dropped tables in !UD_NAME!"
 echo(
 call :ud_now_show
 echo(
-echo   For how many days can a managed table dropped in the !UD_KIND! !cHead!!UD_NAME!!c0! be brought back
-echo   with UNDROP TABLE? 7 to 30, or 0 to turn UNDROP off.
-if "!UD_KIND!"=="schema" echo   !cDim!A setting here wins over the one of the catalog !UD_CAT!.!c0!
-if "!UD_KIND!"=="catalog" echo   !cDim!Schemas in !UD_CAT! with a setting of their own keep theirs.!c0!
-echo   !cDim!It counts for tables and volumes dropped from now on - those dropped before keep the time they had.!c0!
+echo   Type the number of days that UNDROP TABLE can recover a dropped managed table
+echo   in the !UD_KIND! !cHead!!UD_NAME!!c0!. Type 7 to 30, or type 0 to turn UNDROP off.
+if "!UD_KIND!"=="schema" echo   !cDim!This setting has priority over the setting of the catalog !UD_CAT!.!c0!
+if "!UD_KIND!"=="catalog" echo   !cDim!If a schema in !UD_CAT! has its own setting, the schema keeps its setting.!c0!
+echo   !cDim!The setting applies only to tables and volumes that are dropped after the change.!c0!
 echo(
 :ud_ask
 set "_in="
 set /p "_in=!c0!   Days (blank = back): "
 if not defined _in goto :ud_back
 set "_in=!_in:"=!"
-if not defined _in goto :ud_back
-set "_in=!_in: =!"
+call :trim_var _in
 if not defined _in goto :ud_back
 set "_bad="
 call :only_digits _in
@@ -2773,19 +2778,19 @@ if errorlevel 1 goto :ud_back
 rem Turning it off is written 0 HOURS in the Databricks docs
 set "SQL_STMT=!UD_SQL! SET RETAIN DROPPED TO !UD_DAYS! DAYS"
 if "!UD_DAYS!"=="0" set "SQL_STMT=!UD_SQL! SET RETAIN DROPPED TO 0 HOURS"
-call :screen "How long dropped tables are kept in !UD_NAME!"
+call :screen "How long Databricks keeps dropped tables in !UD_NAME!"
 echo(
 if "!UD_DAYS!"=="0" (
-  echo   !cWarn!Tables and volumes dropped in !UD_NAME! from now on can't be brought back with UNDROP -!c0!
-  echo   !cWarn!their files are deleted within 48 hours.!c0!
+  echo   !cWarn!After this change, UNDROP cannot recover tables and volumes dropped in !UD_NAME!.!c0!
+  echo   !cWarn!Databricks deletes their files in 48 hours or less.!c0!
 ) else (
-  echo   Tables dropped in !UD_NAME! from now on can be brought back with UNDROP TABLE for !UD_DAYS! days.
+  echo   After this change, UNDROP TABLE can recover tables dropped in !UD_NAME! for !UD_DAYS! days.
 )
-echo   !cDim!Tables dropped before keep the time they had.!c0!
+echo   !cDim!Tables dropped before this change keep their old time.!c0!
 echo(
-echo   !cDim!This runs !SQL_STMT! on SQL warehouse !WH_NAME!.!c0!
-echo   !cDim!It needs you to !UD_WHO!.!c0!
-echo   !cDim!It is in public preview - where it isn't available yet, the warehouse answers with an error.!c0!
+echo   !cDim!BrickBat runs !SQL_STMT! on the SQL warehouse !WH_NAME!.!c0!
+echo   !cDim!To change this setting, you must !UD_WHO!.!c0!
+echo   !cDim!This is a public preview. If your workspace does not have it, the statement fails.!c0!
 if "!UD_DAYS!"=="0" (
   echo   Turn UNDROP off for !cHead!!UD_NAME!!c0!?
 ) else (
@@ -2800,11 +2805,11 @@ if errorlevel 1 set "_rf=1"
 echo(
 if defined _rf (
   echo   !cErr!!SQL_ERR!!c0!
-  echo   !cDim!Nothing was changed.!c0!
+  echo   !cDim!BrickBat did not change the setting.!c0!
 ) else if "!UD_DAYS!"=="0" (
-  echo   !cOk!UNDROP is off for tables dropped in !UD_NAME! from now on.!c0!
+  echo   !cOk!UNDROP is off for tables dropped in !UD_NAME! after this change.!c0!
 ) else (
-  echo   !cOk!Tables dropped in !UD_NAME! from now on can be brought back for !UD_DAYS! days.!c0!
+  echo   !cOk!Databricks keeps tables dropped in !UD_NAME! after this change for !UD_DAYS! days.!c0!
 )
 call :pause_any
 :ud_back
@@ -2817,7 +2822,7 @@ rem  DESCRIBE HISTORY for the last HISTORY_LIMIT versions
 call :can_history "!TI_TYPE!" "!TI_FMT!"
 if errorlevel 1 (
   echo(
-  echo   !cWarn!History is kept for Delta tables only - this is a !_why!.!c0!
+  echo   !cWarn!Only Delta tables have a history. This is a !_why!.!c0!
   call :pause_any
   goto :tp_show
 )
@@ -2826,7 +2831,8 @@ if errorlevel 1 goto :tp_show
 call :sql_name "!TI_NAME!"
 if errorlevel 1 (
   echo(
-  echo   !cErr!BrickBat reads the history of tables whose names use letters, digits, - and _ only.!c0!
+  echo   !cErr!BrickBat cannot read the history of this table.!c0!
+  echo   !cErr!The name must have letters, digits, - and _ only.!c0!
   call :pause_any
   goto :tp_show
 )
@@ -2834,7 +2840,7 @@ set "TH_Q=!_q!"
 set "TH_FILTER="
 call :screen "History of !TI_NAME!"
 echo(
-echo   !cDim!Reading the files and the last !HISTORY_LIMIT! versions on SQL warehouse !WH_NAME!...!c0!
+echo   !cDim!BrickBat reads the files and the last !HISTORY_LIMIT! versions on the SQL warehouse !WH_NAME!.!c0!
 set "TD_FILES="
 set "TD_SIZE="
 set "TD_MOD="
@@ -2854,7 +2860,7 @@ call :sql_run
 if errorlevel 1 (
   echo(
   echo   !cErr!!SQL_ERR!!c0!
-  echo   !cDim!Reading the history needs SELECT on the table and CAN USE on the warehouse.!c0!
+  echo   !cDim!To read the history, you must have SELECT on the table and CAN USE on the warehouse.!c0!
   call :pause_any
   goto :tp_show
 )
@@ -2876,11 +2882,12 @@ if defined TD_FILES (
 call :ret_cell "!TI_LOG!" 30 0
 set "_h1=!_cell!"
 call :ret_cell "!TI_DEL!" 7 0
-echo   !cDim!Retention    !c0!history !_h1!, deleted files !_cell!  !cDim!older versions leave the history, and!c0!
-echo   !cDim!             VACUUM deletes the files they used once those are older than the deleted-file retention!c0!
+echo   !cDim!Retention    !c0!history !_h1!, deleted files !_cell!
+echo   !cDim!             Versions older than the history retention leave the history.!c0!
+echo   !cDim!             VACUUM deletes unused files after the deleted-file retention.!c0!
 echo(
 if "!RR_N!"=="0" (
-  echo   !cDim!No versions in the history.!c0!
+  echo   !cDim!There are no versions in the history.!c0!
 ) else (
   echo    !cDim!Version  When, UTC         Operation                          By!c0!
   set "_shown=0"
@@ -2888,12 +2895,13 @@ if "!RR_N!"=="0" (
 )
 echo(
 if defined TH_FILTER (
-  echo   !cDim!Filter: operations containing !TH_FILTER!  -  !_shown! of the last !RR_N! versions shown!c0!
+  echo   !cDim!Filter: !TH_FILTER!   Shown: !_shown! of the last !RR_N! versions!c0!
 ) else (
-  echo   !cDim!The last !RR_N! versions, newest first. HISTORY_LIMIT at the top of brickbat.bat sets how many.!c0!
+  echo   !cDim!The last !RR_N! versions. The newest version is first.!c0!
+  echo   !cDim!HISTORY_LIMIT at the top of brickbat.bat sets how many.!c0!
 )
 echo(
-echo   !cKey![V]!c0! Everything about one version     !cKey![F]!c0! Filter by operation, like VACUUM
+echo   !cKey![V]!c0! Show the details of a version    !cKey![F]!c0! Filter by operation, for example VACUUM
 echo   !cKey![R]!c0! Read again                       !cKey![B]!c0! Back
 echo(
 call :menu VFRB
@@ -2905,13 +2913,15 @@ goto :tp_show
 :th_filter
 echo(
 echo   !cDim!For example VACUUM, OPTIMIZE, WRITE, MERGE, DELETE, UPDATE, TBLPROPERTIES or RESTORE.!c0!
+:th_filter_ask
 set "_in="
-set /p "_in=!c0!   Operation contains (blank = show every version): "
+set /p "_in=!c0!   Part of the operation name (blank = show all the versions): "
 if defined _in set "_in=!_in:"=!"
-if defined _in set "_in=!_in: =!"
-if defined _in (
-  call :bad_chars _in ""
-  if not errorlevel 1 set "_in="
+call :trim_var _in
+if defined _in call :bad_chars _in ""
+if defined _in if not errorlevel 1 (
+  echo   !cErr!Use letters, digits, . - and _ only. The text cannot start with -.!c0!
+  goto :th_filter_ask
 )
 set "TH_FILTER=!_in!"
 goto :th_show
@@ -2919,14 +2929,14 @@ goto :th_show
 :th_version
 set "_in="
 set /p "_in=!c0!   Version number (blank = back): "
+if defined _in set "_in=!_in:"=!"
+call :trim_var _in
 if not defined _in goto :th_show
-set "_in=!_in: =!"
 set "_row="
 for /l %%r in (1,1,!RR_N!) do for %%c in (!HX_version!) do if "!R_%%r_%%c!"=="!_in!" set "_row=%%r"
 if not defined _row (
-  echo   !cErr!Version !_in! is not among the last !RR_N! versions shown.!c0!
-  call :pause_any
-  goto :th_show
+  echo   !cErr!Version !_in! is not in the list. Type a version number from the list.!c0!
+  goto :th_version
 )
 call :screen "Version !_in! of !TI_NAME!"
 echo(
@@ -2964,8 +2974,8 @@ exit /b 0
 :status_panel
 echo(
 if defined OLD_CLI (
-  echo   !cWarn!Your Databricks CLI !CLI_VER! is old. Log out and Switch profile need v0.297 or newer.!c0!
-  echo   !cWarn!Update the CLI under Info.!c0!
+  echo   !cWarn!Your Databricks CLI !CLI_VER! is old. Update it under Info.!c0!
+  echo   !cWarn!Log out and Switch profile work only with v0.297 or newer.!c0!
 )
 if "!DBX_STATE!"=="ERR" (
   echo   !cErr!BrickBat could not read your profiles.!c0! !DBX_ERR!
@@ -2983,7 +2993,7 @@ if "!DBX_STATE!"=="IN" (
   echo   !cDim!Status     !c0!!cOk!● Logged in!c0! as !cHead!!DBX_USER!!c0!
 ) else (
   echo   !cDim!Status     !c0!!cErr!● Not logged in!c0!
-  echo   !cDim!           The login is missing or expired, or BrickBat cannot connect to the workspace.!c0!
+  echo   !cDim!           There is no login, or it expired. Or BrickBat cannot connect to the workspace.!c0!
 )
 if defined ENV_AUTH echo   !cWarn!Note:!c0! !cDim!BrickBat does not use!ENV_AUTH! from Windows. It uses the profile above.!c0!
 if defined DATABRICKS_CONFIG_PROFILE if not "!DATABRICKS_CONFIG_PROFILE!"=="!DBX_PROFILE!" (
@@ -3825,11 +3835,11 @@ exit /b 0
 rem %1 = CA or SH, %2 = what the list holds. How many are shown, under the filter
 echo(
 if defined %~1_FILTER (
-  echo   !cDim!Filter: !%~1_FILTER!  -  !%~1_M! of !%~1_N! %~2 shown!c0!
+  echo   !cDim!Filter: !%~1_FILTER!   Shown: !%~1_M! of !%~1_N! %~2!c0!
 ) else (
   echo   !cDim!!%~1_N! %~2!c0!
 )
-if "!%~1_M!"=="0" echo   !cDim!No names contain !%~1_FILTER!.!c0!
+if "!%~1_M!"=="0" echo   !cDim!No name in this list has !%~1_FILTER! in it.!c0!
 echo(
 exit /b 0
 
@@ -3838,8 +3848,9 @@ rem %1 = CA or SH, %2 = what to ask for. A number opens that entry, other text f
 rem names, and a filter with one match opens it -> PF_DO = open with PICK, show or back
 set "PF_DO=back"
 set "PICK="
+:pick_or_filter_ask
 set "_in="
-set /p "_in=!c0!   %~2 number, or part of a name to search (* = all, blank = back): "
+set /p "_in=!c0!   %~2 number, or part of the name to find it (* = show all, blank = back): "
 if not defined _in exit /b 0
 set "_in=!_in:"=!"
 call :trim_var _in
@@ -3857,9 +3868,9 @@ if defined PICK (
 )
 call :bad_chars _in ""
 if not errorlevel 1 (
-  echo   !cErr!Search with letters, digits, - _ and . only.!c0!
-  call :pause_any
-  exit /b 0
+  echo   !cErr!Use letters, digits, . - and _ only. The text cannot start with -.!c0!
+  set "PF_DO=back"
+  goto :pick_or_filter_ask
 )
 set "%~1_FILTER=!_in!"
 call :match_list %~1
@@ -3980,13 +3991,13 @@ set "DBX_ARGS=tables list-summaries "!_c!" --table-name-pattern "!_pat!" -p "!DB
 call :dbx_args
 if not "!DBX_RC!"=="0" (
   call :first_err _e
-  echo   !cDim!!_c! - skipped: !_e!!c0!
+  echo   !cDim!!_c!: not read. !_e!!c0!
   exit /b 0
 )
 set "_before=!TL_N!"
 call :parse_tables
 set /a _hits=TL_N-_before
-echo   !_c! - !_hits! found
+echo   !_c!: !_hits! found
 exit /b 0
 
 :parse_tables
@@ -4097,7 +4108,7 @@ rem %1 = list entry. Reads that table when its retention is not known yet - one 
 if defined TL_KNOWN_%~1 exit /b 0
 set "TI_ERR="
 if defined _prog set /a _done+=1
-if defined _prog if defined ESC <nul set /p "=!ESC![1G!ESC![K   Reading !_done!: !TL_NAME_%~1!"
+if defined _prog if defined ESC <nul set /p "=!ESC![1G!ESC![K   Table !_done!: !TL_NAME_%~1!"
 if defined _prog if not defined ESC <nul set /p "=."
 call :load_table "!TL_NAME_%~1!"
 if errorlevel 1 (
@@ -4180,8 +4191,8 @@ if defined _bad (
   goto :tl_pick_ask
 )
 if defined _left (
-  if not "!_left:~30!"=="" set "_left= !_leftn! tables"
-  echo   !cDim!Views, pipeline tables and tables that are not Delta, not changed:!_left!!c0!
+  if not "!_left:~18!"=="" set "_left= !_leftn! tables"
+  echo   !cDim!BrickBat does not change views, pipeline tables and tables that are not Delta:!_left!!c0!
 )
 if "!T_N!"=="0" (
   echo   !cErr!Type the numbers of Delta tables.!c0!
@@ -4298,7 +4309,7 @@ if errorlevel 1 goto :ask_ret_log
 echo(
 if "%~1"=="steps" echo   !cHead!Step 2 of 3: Deleted files!c0!
 echo   VACUUM keeps the files that a table does not use for this number of days. The default is 7 days.
-echo   Time travel needs the history and these files. It goes back only to the shorter of the two.
+echo   Time travel uses the history and these files. The shorter of the two sets its limit.
 if not defined R_LOG echo   !cDim!The history does not change. If you leave this blank too, BrickBat goes back.!c0!
 :ask_ret_del
 set "R_DEL="
@@ -4427,7 +4438,7 @@ set "_wl=!_rd!"
 call :ret_days "!_nd!" 7
 set "_wd=!_rd!"
 if defined _wd if !_wd! lss 7 (
-  echo %~1  !cWarn!A value under 7 days for deleted files is a risk.!c0!
+  echo %~1  !cWarn!A deleted-file retention of less than 7 days is a risk.!c0!
   echo %~1  !cWarn!VACUUM can delete files that a long query or a slow write still uses.!c0!
 )
 if defined _wl if defined _wd if !_wl! lss !_wd! echo %~1  !cWarn!The history is shorter than the deleted files. Time travel goes back only !_wl! days.!c0!
@@ -4438,7 +4449,7 @@ rem %1 = full table name, _set and _unset from :ret_plan -> _rc 0 when done, els
 set "_rc=1"
 call :sql_name "%~1"
 if errorlevel 1 (
-  set "SQL_ERR=BrickBat changes tables whose names use letters, digits, - and _ only."
+  set "SQL_ERR=BrickBat cannot change this table. The name must have letters, digits, - and _ only."
   exit /b 1
 )
 if defined _set (
@@ -4483,7 +4494,7 @@ exit /b
 rem Lists the SQL warehouses - one call - and remembers the one picked. errorlevel 1 = none
 call :screen "SQL warehouse"
 echo(
-echo   !cDim!Loading SQL warehouses...!c0!
+echo   !cDim!BrickBat reads the SQL warehouses.!c0!
 call :dbx warehouses list -p "!DBX_PROFILE!" -o json
 if not "!DBX_RC!"=="0" (
   echo(
@@ -4520,12 +4531,13 @@ for /f "usebackq tokens=1,* delims=:" %%a in ("%OUTF%") do (
 call :screen "SQL warehouse"
 echo(
 if "!WL_N!"=="0" (
-  echo   No SQL warehouses you can use here. Ask for CAN USE on one, or create one in the workspace.
+  echo   There is no SQL warehouse that you can use.
+  echo   Ask for CAN USE on a warehouse, or create a warehouse in the workspace.
   call :pause_any
   exit /b 1
 )
-echo   Changes and the history run as SQL on the warehouse you pick.
-echo   !cDim!A stopped warehouse starts for them, and stops again after its auto-stop time.!c0!
+echo   Select a SQL warehouse. BrickBat uses it to make changes and to read the history.
+echo   !cDim!If the warehouse is stopped, it starts. It stops again after its auto-stop time.!c0!
 echo(
 for /l %%i in (1,1,!WL_N!) do call :wl_row %%i
 echo(
@@ -4597,21 +4609,21 @@ if "!SQL_STATE!"=="SUCCEEDED" exit /b 0
 if "!SQL_STATE!"=="PENDING" goto :sql_run_more
 if "!SQL_STATE!"=="RUNNING" goto :sql_run_more
 if not defined SQL_ERR set "SQL_ERR=The statement ended as !SQL_STATE!."
-if not defined SQL_STATE set "SQL_ERR=The SQL warehouse gave an answer BrickBat does not understand."
+if not defined SQL_STATE set "SQL_ERR=BrickBat does not understand the answer from the SQL warehouse."
 exit /b 1
 :sql_run_more
 if not defined SQL_ID (
-  set "SQL_ERR=The SQL warehouse gave no statement id to wait for."
+  set "SQL_ERR=The SQL warehouse did not give a statement ID. BrickBat cannot wait for the result."
   exit /b 1
 )
 set /a _tries+=1
 if !_tries! gtr 100 (
   set "DBX_ARGS=api post /api/2.0/sql/statements/!SQL_ID!/cancel -p "!DBX_PROFILE!""
   call :dbx_args
-  set "SQL_ERR=The warehouse did not finish within five minutes, so BrickBat cancelled the statement."
+  set "SQL_ERR=The warehouse did not finish in 5 minutes. BrickBat cancelled the statement."
   exit /b 1
 )
-if "!_tries!"=="1" echo   !cDim!The warehouse is starting or busy - waiting for it, up to five minutes...!c0!
+if "!_tries!"=="1" echo   !cDim!The warehouse is not ready. BrickBat waits for it for a maximum of 5 minutes.!c0!
 ping -n 4 127.0.0.1 >nul 2>&1
 set "DBX_ARGS=api get /api/2.0/sql/statements/!SQL_ID! -p "!DBX_PROFILE!""
 call :dbx_args
@@ -4620,7 +4632,7 @@ call :sql_parse
 goto :sql_run_wait
 :sql_run_failed
 call :first_err SQL_ERR
-if not "!SQL_ERR:arehouse=!"=="!SQL_ERR!" set "SQL_ERR=!SQL_ERR!  Press W in Tables to pick another warehouse."
+if not "!SQL_ERR:arehouse=!"=="!SQL_ERR!" set "SQL_ERR=!SQL_ERR!  To select a different warehouse, press W in Tables."
 exit /b 1
 
 :sql_parse
@@ -4940,13 +4952,13 @@ exit /b 0
 :ud_now_show
 rem The line with how long UD_NAME keeps dropped tables now, from :ud_now
 if "!UD_WHY!"=="old" (
-  echo   !cDim!Databricks keeps them 7 days unless someone changed it. Databricks CLI v1.5.0 or newer!c0!
-  echo   !cDim!shows the setting here - update it under Info.!c0!
+  echo   !cDim!By default, Databricks keeps dropped tables for 7 days.!c0!
+  echo   !cDim!To see the setting here, you must have Databricks CLI v1.5.0 or newer. Update it under Info.!c0!
   exit /b 0
 )
 if not defined UD_FROM (
   call :first_err _e
-  echo   !cDim!Databricks keeps them 7 days unless someone changed it - BrickBat could not read the setting:!c0!
+  echo   !cDim!By default, Databricks keeps dropped tables for 7 days. BrickBat could not read the setting:!c0!
   echo   !cErr!!_e!!c0!
   exit /b 0
 )
@@ -4954,7 +4966,7 @@ set "_on=, the default"
 if "!UD_FROM!"=="schema" set "_on=, set on the schema !UD_CAT!.!UD_SCH!"
 if "!UD_FROM!"=="catalog" set "_on=, set on the catalog !UD_CAT!"
 if "!UD_H!"=="0" (
-  echo   Now: !cWarn!off!c0!!_on! - UNDROP can't bring back tables dropped here.
+  echo   Now: !cWarn!off!c0!!_on!. UNDROP cannot recover the tables that are dropped here.
   exit /b 0
 )
 set /a "_d=UD_H/24, _m=UD_H%%24"
@@ -5341,7 +5353,7 @@ if not errorlevel 1 (
   )
 )
 findstr /i /c:"refresh token" /c:"invalid_grant" /c:"auth login" /c:"default credentials" "%ERRF%" >nul 2>&1
-if not errorlevel 1 echo   !cDim!The login for this profile is missing or expired. Log in again with L on the front page.!c0!
+if not errorlevel 1 echo   !cDim!There is no login for this profile, or it expired. To log in again, press L on the front page.!c0!
 exit /b 0
 
 :report
@@ -5459,7 +5471,7 @@ cls
 call :banner
 echo(
 echo   !cWarn!BrickBat found the old Python Databricks CLI: !CLI_VER!!c0!
-echo   BrickBat needs the new Databricks CLI. Remove the old CLI with this command:
+echo   BrickBat works only with the new Databricks CLI. Remove the old CLI with this command:
 echo(
 echo       pip uninstall databricks-cli
 echo(
