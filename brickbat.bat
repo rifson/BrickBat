@@ -882,16 +882,7 @@ set "T_DO_%~1=1"
 set /a T_GO+=1
 if defined _cur (set "_st=!cWarn!replaces !_cur! with !PERM!!c0!") else set "_st=!cOk!new access!c0!"
 call :plan_row %~1
-rem _w1 = PRIN is your login, _w2 = PRIN has the only MANAGE entry there
-set "_w1="
-set "_w2="
-if /i "!PRIN!"=="!DBX_USER!" if not "!PERM!"=="MANAGE" set "_w1=1"
-if "!_cur!"=="MANAGE" if not "!PERM!"=="MANAGE" if "!_mg!"=="1" set "_w2=1"
-if defined _w1 echo        !cWarn!This is your login in !DBX_PROFILE!. After the change, you have !PERM! only.!c0!
-if defined _w2 (
-  echo        !cWarn!This is the only MANAGE access in this scope.!c0!
-  echo        !cWarn!After the change, only a workspace admin can change the access here.!c0!
-) else if defined _w1 echo        !cWarn!Then you can change the access only as a workspace admin or with MANAGE from a group.!c0!
+call :acl_warn "     "
 exit /b 0
 
 :list_grant_one
@@ -1073,7 +1064,7 @@ rem ---- one scope: secrets, access and actions --------------------------------
 :scope_page
 call :sp_screen
 echo(
-echo   !cDim!Loading secrets and access for !SCOPE! in !SP!...!c0!
+echo   !cDim!BrickBat reads the secrets and the access of !SCOPE! in !SP!.!c0!
 call :load_secrets "!SP!" "!SCOPE!"
 call :load_acls "!SP!" "!SCOPE!"
 :scope_page_show
@@ -1082,7 +1073,7 @@ set "SP_FAV="
 call :is_fav "!SP_HOST!" "!SCOPE!"
 if not errorlevel 1 set "SP_FAV=1"
 set "_ty=Databricks"
-if /i "!SCOPE_TYPE!"=="AZURE_KEYVAULT" set "_ty=Azure Key Vault - its secrets are managed in the Key Vault"
+if /i "!SCOPE_TYPE!"=="AZURE_KEYVAULT" set "_ty=Azure Key Vault. The secrets are in the Key Vault."
 set "_favtag="
 if defined SP_FAV set "_favtag=  !cWarn!favourite!c0!"
 set "_fl=Save as favourite"
@@ -1093,16 +1084,16 @@ echo   !cDim!Scope        !c0!!cHead!!SCOPE!!c0!!_favtag!
 echo   !cDim!Backend      !c0!!_ty!
 echo   !cDim!Environment  !c0!!SP!  !cDim!!SP_HOST!!c0!
 echo(
-echo   !cHead!SECRETS!c0!  !cDim!keys only, values are never shown!c0!
+echo   !cHead!SECRETS!c0!  !cDim!names only. BrickBat does not show the values.!c0!
 call :print_secrets
 echo(
-echo   !cHead!ACCESS!c0!  !cDim!applies to every secret in this scope!c0!
+echo   !cHead!ACCESS!c0!  !cDim!for all the secrets in this scope!c0!
 call :print_acls
 echo(
 echo   !cKey![A]!c0! Add or update a secret     !cKey![D]!c0! Delete a secret
-echo   !cKey![G]!c0! Grant or change access     !cKey![X]!c0! Remove access
+echo   !cKey![G]!c0! Give or change access      !cKey![X]!c0! Remove access
 echo   !cKey![S]!c0! !_fl!!cKey![E]!c0! This scope in every environment
-echo   !cKey![Z]!c0! Delete this scope          !cKey![R]!c0! Reload        !cKey![B]!c0! Back
+echo   !cKey![Z]!c0! Delete this scope          !cKey![R]!c0! Read again    !cKey![B]!c0! Back
 echo(
 call :menu ADGXSEZRB
 if "!MENU_KEY!"=="A" goto :secret_put
@@ -1153,53 +1144,60 @@ rem ---- add or update a secret ------------------------------------------------
 echo(
 if /i "!SCOPE_TYPE!"=="AZURE_KEYVAULT" (
   echo   !cWarn!This scope reads its secrets from Azure Key Vault.!c0!
-  echo   Add or change them in the Key Vault in the Azure portal - Databricks cannot write to it.
+  echo   Databricks cannot write to the Key Vault. Add or change the secrets in the Azure portal.
   call :pause_any
   goto :scope_page_show
 )
 if "!SE_N!"=="0" (
-  echo   Key names may use letters, digits, - _ and . only. An existing key gets a new value.
-  set "_ask=Key"
+  echo   Type the name of the secret.
+  set "_ask=Secret name"
 ) else (
-  echo   Type a secret's number to give it a new value, or a new key name to add one.
-  echo   !cDim!Key names may use letters, digits, - _ and . only.!c0!
-  set "_ask=Secret number or new key"
+  echo   Type the number of a secret. For a new secret, type its name.
+  set "_ask=Secret number or new name"
 )
+echo   !cDim!A name can have letters, digits, - _ and . only.!c0!
+:secret_put_key
 set "KEY="
 set /p "KEY=!c0!   !_ask! (blank = back): "
 if not defined KEY goto :scope_page_show
 set "KEY=!KEY:"=!"
+call :trim_var KEY
 if not defined KEY goto :scope_page_show
-set "KEY=!KEY: =!"
-if not defined KEY goto :scope_page_show
+if not "!KEY: =!"=="!KEY!" (
+  echo   !cErr!A secret name cannot have spaces.!c0!
+  goto :secret_put_key
+)
 call :bad_chars KEY ""
 if not errorlevel 1 (
-  echo   !cErr!Key names may use letters, digits, - _ and . only, and not start with -.!c0!
-  call :pause_any
-  goto :scope_page_show
+  echo   !cErr!A secret name can have letters, digits, - _ and . only. It cannot start with -.!c0!
+  goto :secret_put_key
 )
-rem A number from the SECRETS list picks that secret
+rem A number from the SECRETS list selects that secret
 set "PICK="
 for /l %%i in (1,1,!SE_N!) do if "!KEY!"=="%%i" set "PICK=%%i"
 if defined PICK for %%i in (!PICK!) do set "KEY=!SE_NAME_%%i!"
+rem A name in the list with other capital letters is that secret
 set "_exists="
-for /l %%i in (1,1,!SE_N!) do if /i "!SE_NAME_%%i!"=="!KEY!" set "_exists=1"
+for /l %%i in (1,1,!SE_N!) do if /i "!SE_NAME_%%i!"=="!KEY!" set "_exists=%%i"
 if defined _exists (
-  echo   !cWarn!!KEY! already exists in !SP! - its value will be replaced.!c0!
+  for %%i in (!_exists!) do set "KEY=!SE_NAME_%%i!"
+  echo   !cWarn!BrickBat replaces the value of !KEY!.!c0!
   goto :secret_put_how
 )
-rem Only digits but no such number in the list: far more likely a slip than a new key named like that
+rem Only digits, and the list has no secret with that number: ask, because a wrong number is
+rem more frequent than a new secret with a number as its name
+if "!SE_N!"=="0" goto :secret_put_new
 call :only_digits KEY
 if errorlevel 1 goto :secret_put_new
-echo   !cWarn!There is no secret number !KEY! here.!c0! Add a new key called !KEY!?
+echo   !cWarn!The list has no secret number !KEY!.!c0! Add a new secret with the name !KEY!?
 call :confirm
-if not defined CONFIRMED goto :scope_page_show
+if not defined CONFIRMED goto :secret_put_key
 :secret_put_new
-if not defined SE_ERR echo   !cOk!!KEY! is a new key in !SP!.!c0!
+if not defined SE_ERR echo   !cOk!!KEY! is a new secret in this scope.!c0!
 :secret_put_how
 echo(
-echo   !cKey![T]!c0! Type or paste the value - hidden, one line only
-echo   !cKey![F]!c0! Read the value from a file - for multi-line values like JSON keys or certificates
+echo   !cKey![T]!c0! Type or paste the value. One line only.
+echo   !cKey![F]!c0! Read the value from a file. Use this for a value with line breaks.
 echo   !cKey![B]!c0! Back
 echo(
 call :menu TFB
@@ -1226,9 +1224,9 @@ databricks secrets put-secret "!SCOPE!" "!KEY!" -p "!SP!" --log-level error < "!
 :secret_put_done
 echo(
 if "!_rc!"=="0" (
-  echo   !cOk!Saved !KEY! in !SCOPE! in !SP!.!c0!
+  echo   !cOk!BrickBat saved !KEY! in !SCOPE! in !SP!.!c0!
 ) else (
-  echo   !cErr!The secret was not saved - see the message above.!c0!
+  echo   !cErr!BrickBat did not save the secret. Read the message above.!c0!
 )
 call :pause_any
 goto :scope_page
@@ -1237,86 +1235,101 @@ rem ---- delete a secret -------------------------------------------------------
 :secret_delete
 echo(
 if /i "!SCOPE_TYPE!"=="AZURE_KEYVAULT" (
-  echo   !cWarn!This scope reads its secrets from Azure Key Vault - delete them in the Key Vault.!c0!
+  echo   !cWarn!This scope reads its secrets from Azure Key Vault.!c0!
+  echo   Databricks cannot delete these secrets. Delete them in the Azure portal.
+  call :pause_any
+  goto :scope_page_show
+)
+if defined SE_ERR (
+  echo   !cWarn!BrickBat cannot read the secrets in this scope. Press R to read again.!c0!
   call :pause_any
   goto :scope_page_show
 )
 if not "!SE_N!"=="0" goto :secret_delete_pick
-echo   There are no secrets to delete.
+echo   This scope has no secrets to delete.
 call :pause_any
 goto :scope_page_show
 :secret_delete_pick
-call :pick_number !SE_N! "   Number of the secret to delete (blank = back): "
+call :pick_number !SE_N! "   Secret number to delete (blank = back): "
 if not defined PICK goto :scope_page_show
 for %%i in (!PICK!) do set "KEY=!SE_NAME_%%i!"
 echo(
-echo   Delete !cHead!!KEY!!c0! from !SCOPE! in !SP!? Jobs and notebooks that read it will fail.
+echo   !cWarn!Jobs and notebooks that read !KEY! fail after you delete it.!c0!
+echo   Delete !cHead!!KEY!!c0! from !SCOPE! in !SP!?
 call :confirm
 if not defined CONFIRMED goto :scope_page_show
 call :dbx secrets delete-secret "!SCOPE!" "!KEY!" -p "!SP!"
-set "MSG=Deleted !KEY!."
+set "MSG=BrickBat deleted !KEY!."
 call :report
 goto :scope_page
 
-rem ---- grant or change access ---------------------------------------------------
+rem ---- give or change access ---------------------------------------------------
 :acl_put
 echo(
 if defined AC_ERR (
-  echo   !cWarn!The access list could not be read, so a change here is not safe. You need MANAGE, or press R to reload.!c0!
+  echo   !cWarn!BrickBat cannot read the access in this scope.!c0!
+  echo   To read or change the access, you must have MANAGE in this scope. Press R to read again.
   call :pause_any
   goto :scope_page_show
 )
 if "!AC_N!"=="0" (
-  echo   Who should get access? A user e-mail, a group name or a service principal's application ID.
-  set "_ask=Principal"
+  set "_ask=Who gets access"
 ) else (
-  echo   Type an entry's number to change its access, or who should get access: a user e-mail,
-  echo   a group name or a service principal's application ID.
-  set "_ask=Entry number or principal"
+  echo   To change the access level of an entry, type its number. For new access:
+  set "_ask=Entry number, or who gets access"
 )
-echo   !cDim!users means everyone in the workspace. Existing access for the same principal is replaced.!c0!
+echo   Type the e-mail of a user, the name of a group, or the application ID of a service principal.
+echo   !cDim!To give access to all the users in the workspace, type users.!c0!
+:acl_put_who
 set "PRIN="
 set /p "PRIN=!c0!   !_ask! (blank = back): "
 if not defined PRIN goto :scope_page_show
 set "PRIN=!PRIN:"=!"
 call :trim_var PRIN
 if not defined PRIN goto :scope_page_show
-rem A number from the ACCESS list picks that entry. Compared here, not passed to a call,
-rem so ! ^ % in a typed name stay as typed
+rem A number from the ACCESS list selects that entry. PRIN is compared here, not sent to a
+rem call, so ! ^ % in a typed name stay as typed
 set "PICK="
 for /l %%i in (1,1,!AC_N!) do if "!PRIN!"=="%%i" set "PICK=%%i"
 if defined PICK (
-  for %%i in (!PICK!) do (
-    set "PRIN=!AC_PRIN_%%i!"
-    echo   !cHead!!AC_PRIN_%%i!!c0!  !cDim!has !AC_PERM_%%i! now!c0!
-  )
+  for %%i in (!PICK!) do set "PRIN=!AC_PRIN_%%i!"
   goto :acl_put_perm
 )
-rem Only digits but no such number in the list: far more likely a slip than a principal named like that
+rem Only digits, and the list has no entry with that number: ask, because a wrong number is
+rem more frequent than a group with a number as its name
 call :only_digits PRIN
 if errorlevel 1 goto :acl_put_perm
-echo   !cWarn!There is no access entry number !PRIN! here.!c0! Give access to a principal called !PRIN!?
+if "!AC_N!"=="0" (
+  echo   !cWarn!!PRIN! is a number.!c0!
+) else (
+  echo   !cWarn!The list has no entry number !PRIN!.!c0!
+)
+echo   Give access to a group with the name !PRIN!?
 call :confirm
-if not defined CONFIRMED goto :scope_page_show
+if not defined CONFIRMED goto :acl_put_who
 :acl_put_perm
-echo(
-call :perm_menu
-if not defined PERM goto :scope_page_show
 call :acl_state
 echo(
+if defined _cur (
+  echo   !cHead!!PRIN!!c0! has !_cur! now. Select the new access level.
+) else (
+  echo   Select the access level for !cHead!!PRIN!!c0!.
+)
+call :perm_menu
+if not defined PERM goto :scope_page_show
+echo(
 if /i "!_cur!"=="!PERM!" (
-  echo   !cDim!!PRIN! already has !PERM! - nothing to change.!c0!
+  echo   !PRIN! has !PERM! now. There is nothing to change.
   call :pause_any
   goto :scope_page_show
 )
-if defined _cur echo   !cDim!!PRIN! has !_cur! now - it is replaced.!c0!
-if "!_cur!"=="MANAGE" if not "!PERM!"=="MANAGE" if "!_mg!"=="1" echo   !cWarn!This is the only MANAGE entry - afterwards only a workspace admin can change access here.!c0!
-if /i "!PRIN!"=="!DBX_USER!" if not "!PERM!"=="MANAGE" echo   !cWarn!That is you - with !PERM! you can no longer manage access on this scope.!c0!
-echo   Give !cHead!!PRIN!!c0! !PERM! on !SCOPE! in !SP!?
+if defined _cur echo   !cWarn!!PRIN! has !_cur! now. BrickBat replaces it with !PERM!.!c0!
+call :acl_warn ""
+echo   Give !cHead!!PRIN!!c0! !PERM! access in !SCOPE!?
 call :confirm
 if not defined CONFIRMED goto :scope_page_show
 call :acl_apply
-set "MSG=!PRIN! now has !PERM! on !SCOPE!."
+set "MSG=BrickBat gave !PRIN! !PERM! access in !SCOPE!."
 call :report
 goto :scope_page
 
@@ -1324,16 +1337,17 @@ rem ---- remove access ---------------------------------------------------------
 :acl_delete
 echo(
 if defined AC_ERR (
-  echo   !cWarn!You need MANAGE on this scope to change its access.!c0!
+  echo   !cWarn!BrickBat cannot read the access in this scope.!c0!
+  echo   To read or change the access, you must have MANAGE in this scope. Press R to read again.
   call :pause_any
   goto :scope_page_show
 )
 if not "!AC_N!"=="0" goto :acl_delete_pick
-echo   There are no access entries to remove.
+echo   This scope has no access entries to remove.
 call :pause_any
 goto :scope_page_show
 :acl_delete_pick
-call :pick_number !AC_N! "   Number of the access entry to remove (blank = back): "
+call :pick_number !AC_N! "   Entry number to remove (blank = back): "
 if not defined PICK goto :scope_page_show
 for %%i in (!PICK!) do (
   set "PRIN=!AC_PRIN_%%i!"
@@ -1342,31 +1356,43 @@ for %%i in (!PICK!) do (
 set "_mg=0"
 for /l %%i in (1,1,!AC_N!) do if "!AC_PERM_%%i!"=="MANAGE" set /a _mg+=1
 echo(
-if "!PERM!"=="MANAGE" if "!_mg!"=="1" echo   !cWarn!This is the only MANAGE entry - afterwards only a workspace admin can change access here.!c0!
-if /i "!PRIN!"=="!DBX_USER!" echo   !cWarn!That is your own entry - you may lose access to this scope.!c0!
-echo   Remove !PERM! for !cHead!!PRIN!!c0! on !SCOPE! in !SP!?
+if "!PERM!"=="MANAGE" if "!_mg!"=="1" (
+  echo   !cWarn!This is the only MANAGE access in this scope.!c0!
+  echo   !cWarn!After the change, only a workspace admin can change the access here.!c0!
+)
+if /i "!PRIN!"=="!DBX_USER!" (
+  echo   !cWarn!This is your login in !DBX_PROFILE!.!c0!
+  echo   !cWarn!After the change, you have access to this scope only as a workspace admin or from a group.!c0!
+)
+echo   Remove the !PERM! access of !cHead!!PRIN!!c0! in !SCOPE!?
 call :confirm
 if not defined CONFIRMED goto :scope_page_show
 set "DBX_ARGS=secrets delete-acl "!SCOPE!" "!PRIN!" -p "!SP!""
 call :dbx_args
-set "MSG=Removed the access for !PRIN!."
+set "MSG=BrickBat removed the access of !PRIN!."
 call :report
 goto :scope_page
 
 rem ---- delete the scope --------------------------------------------------------
 :scope_delete
 echo(
-echo   !cErr!Deleting !SCOPE! in !SP! removes it together with every secret in it. This cannot be undone.!c0!
-if /i "!SCOPE_TYPE!"=="AZURE_KEYVAULT" echo   !cDim!For a Key Vault-backed scope only the link goes - the Key Vault and its secrets stay.!c0!
+if /i "!SCOPE_TYPE!"=="AZURE_KEYVAULT" (
+  echo   !cErr!BrickBat deletes the scope !SCOPE! in !SP!.!c0!
+  echo   !cDim!The scope is a link to Azure Key Vault. The Key Vault and its secrets stay.!c0!
+) else (
+  echo   !cErr!BrickBat deletes the scope !SCOPE! in !SP! and all the secrets in it.!c0!
+)
+echo   !cErr!You cannot undo this.!c0!
 set "_c="
-set /p "_c=!c0!   Type the scope name to confirm (blank = back): "
+set /p "_c=!c0!   To delete it, type the scope name (blank = back): "
+if not defined _c goto :scope_page_show
 if "!_c!"=="!SCOPE!" goto :scope_delete_go
-echo   Nothing was deleted.
+echo   You typed a different name. BrickBat did not delete the scope.
 call :pause_any
 goto :scope_page_show
 :scope_delete_go
 call :dbx secrets delete-scope "!SCOPE!" -p "!SP!"
-set "MSG=Scope !SCOPE! deleted in !SP!."
+set "MSG=BrickBat deleted the scope !SCOPE! in !SP!."
 call :report
 if not "!DBX_RC!"=="0" goto :scope_page
 if defined SP_FAV (
@@ -3337,7 +3363,7 @@ if defined SE_ERR (
   exit /b 0
 )
 if "!SE_N!"=="0" (
-  echo   !ROW_IND!!cDim!  No secrets in this scope yet.!c0!
+  echo   !ROW_IND!!cDim!  This scope has no secrets.!c0!
   exit /b 0
 )
 for /l %%i in (1,1,!SE_N!) do call :print_secret_row %%i
@@ -3357,14 +3383,14 @@ rem ROW_IND = indent before each row, ROW_NONUM = rows without numbers
 if defined AC_ERR (
   echo   !ROW_IND!!cWarn!  !AC_ERR!!c0!
   if "!AC_ERR:does not exist=!"=="!AC_ERR!" (
-    echo   !ROW_IND!!cDim!  Seeing and changing access needs MANAGE on the scope.!c0!
+    echo   !ROW_IND!!cDim!  To read or change the access, you must have MANAGE in this scope.!c0!
   ) else if defined SP_FAV (
     echo   !cDim!  Press S to remove it from your favourites.!c0!
   )
   exit /b 0
 )
 if "!AC_N!"=="0" (
-  echo   !ROW_IND!!cDim!  No access entries.!c0!
+  echo   !ROW_IND!!cDim!  This scope has no access entries.!c0!
   exit /b 0
 )
 for /l %%i in (1,1,!AC_N!) do call :print_acl_row %%i
@@ -5091,11 +5117,13 @@ rem Clears stray keys and says how to paste. _flush = leftover keys from a paste
 rem breaks can be dropped after each value - not where PowerShell is blocked
 set "_flush=1"
 powershell -NoProfile -NonInteractive -Command "$Host.UI.RawUI.FlushInputBuffer()" >nul 2>&1 || set "_flush="
-echo   !cDim!You are asked for the value now, hidden. Paste with right-click or Ctrl+V, then press Enter.!c0!
+echo   !cDim!Type or paste the value, then press Enter. To paste, right-click or press Ctrl+V.!c0!
+echo   !cDim!BrickBat does not show the value.!c0!
 if defined _flush (
-  echo   !cDim!One line only. For a value with line breaks, use F instead.!c0!
+  echo   !cDim!Type one line only. For a value with line breaks, use F.!c0!
 ) else (
-  echo   !cWarn!One line only. A paste with line breaks would leave the rest as keystrokes for the next prompts here - use F for those.!c0!
+  echo   !cWarn!Type one line only. For a value with line breaks, use F.!c0!
+  echo   !cWarn!If you paste more lines, BrickBat uses them as answers to the next prompts.!c0!
 )
 exit /b 0
 
@@ -5116,7 +5144,7 @@ set "BB_SCOPE="
 set "BB_KEY="
 set "BB_PROF="
 if "!_rc!"=="90" goto :put_typed_cli
-if "!_rc!"=="91" echo   !cWarn!Nothing was typed.!c0!
+if "!_rc!"=="91" echo   !cWarn!You did not type a value.!c0!
 goto :put_typed_flush
 :put_typed_cli
 rem Where PowerShell is blocked, the CLI asks for the value itself. It hides the value only
@@ -5143,33 +5171,37 @@ exit /b 0
 
 :ask_value_file
 rem Asks for the file that holds the value and checks it -> VFILE. errorlevel 1 = back
-echo   !cDim!The file is sent exactly as saved, so a line break at the end becomes part of the secret.!c0!
+echo   Type the path to the file, or drag the file into this window.
+echo   !cDim!BrickBat sends the file as it is. A line break at the end becomes part of the secret.!c0!
+:ask_value_file_ask
 set "VFILE="
-set /p "VFILE=!c0!   Path to the file - you can drag the file into this window: "
+set /p "VFILE=!c0!   File path (blank = back): "
 if not defined VFILE exit /b 1
 set "VFILE=!VFILE:"=!"
 call :trim_var VFILE
 if not defined VFILE exit /b 1
 if not exist "!VFILE!" (
-  echo   !cErr!File not found: !VFILE!!c0!
-  call :pause_any
-  exit /b 1
+  echo   !cErr!BrickBat cannot find this file: !VFILE!!c0!
+  goto :ask_value_file_ask
 )
 if exist "!VFILE!\" (
-  echo   !cErr!That is a folder, not a file: !VFILE!!c0!
-  call :pause_any
-  exit /b 1
+  echo   !cErr!This is a folder, not a file: !VFILE!!c0!
+  goto :ask_value_file_ask
 )
 rem Check the bytes in memory, without showing them. The path reaches PowerShell through
 rem the environment, so no part of it is read as code.
 set "_vf="
 for /f %%r in ('powershell -NoProfile -NonInteractive -Command "$ErrorActionPreference='Stop';$b=[IO.File]::ReadAllBytes($env:VFILE);$n=$b.Length;$f='.';if($n -eq 0){$f+='E'};if($n -ge 2 -and $b[0]+$b[1] -eq 509){$f+='U'};if($n -ge 3 -and $b[0] -eq 239 -and $b[1] -eq 187 -and $b[2] -eq 191){$f+='B'};if($n -gt 0 -and $b[$n-1] -eq 10){$f+='N'};$f" 2^>nul') do set "_vf=%%r"
-if not defined _vf echo   !cDim!BrickBat could not check this file - make sure it has no line break at the end.!c0!
+if not defined _vf echo   !cDim!BrickBat cannot check this file. Make sure that it has no line break at the end.!c0!
 if defined _vf if not "!_vf!"=="." (
   if not "!_vf:E=!"=="!_vf!" echo   !cWarn!The file is empty.!c0!
-  if not "!_vf:U=!"=="!_vf!" echo   !cWarn!The file is UTF-16 - save it as UTF-8 first, or the secret is stored as UTF-16.!c0!
-  if not "!_vf:B=!"=="!_vf!" echo   !cWarn!The file starts with a byte-order mark - it becomes part of the secret.!c0!
-  if not "!_vf:N=!"=="!_vf!" echo   !cWarn!The file ends with a line break - it becomes part of the secret. Fine for JSON or PEM, wrong for a password or token.!c0!
+  if not "!_vf:U=!"=="!_vf!" echo   !cWarn!The file is UTF-16. Save it as UTF-8, or the secret is UTF-16 too.!c0!
+  if not "!_vf:B=!"=="!_vf!" echo   !cWarn!The file starts with a byte-order mark. The mark becomes part of the secret.!c0!
+  if not "!_vf:N=!"=="!_vf!" (
+    echo   !cWarn!The file ends with a line break. The line break becomes part of the secret.!c0!
+    echo   !cWarn!This is correct for JSON or PEM, but not for a password or a token.!c0!
+  )
+  echo   Use this file?
   call :confirm
   if not defined CONFIRMED exit /b 1
 )
@@ -5184,6 +5216,20 @@ for /l %%i in (1,1,!AC_N!) do (
   if "!AC_PERM_%%i!"=="MANAGE" set /a _mg+=1
   if /i "!AC_PRIN_%%i!"=="!PRIN!" set "_cur=!AC_PERM_%%i!"
 )
+exit /b 0
+
+:acl_warn
+rem %1 = indent. PRIN, PERM, and _cur and _mg from :acl_state -> warns when the change takes
+rem MANAGE from your login (_w1) or from the only MANAGE entry in the scope (_w2)
+set "_w1="
+set "_w2="
+if /i "!PRIN!"=="!DBX_USER!" if not "!PERM!"=="MANAGE" set "_w1=1"
+if "!_cur!"=="MANAGE" if not "!PERM!"=="MANAGE" if "!_mg!"=="1" set "_w2=1"
+if defined _w1 echo %~1  !cWarn!This is your login in !DBX_PROFILE!. After the change, you have !PERM! only.!c0!
+if defined _w2 (
+  echo %~1  !cWarn!This is the only MANAGE access in this scope.!c0!
+  echo %~1  !cWarn!After the change, only a workspace admin can change the access here.!c0!
+) else if defined _w1 echo %~1  !cWarn!Then you can change the access only as a workspace admin or with MANAGE from a group.!c0!
 exit /b 0
 
 :acl_apply
@@ -5305,14 +5351,19 @@ if "!errorlevel!"=="1" set "CONFIRMED=1"
 exit /b 0
 
 :pick_number
-rem %1 = highest number, %2 = prompt -> PICK = chosen number, empty when cancelled
+rem %1 = highest number, %2 = prompt -> PICK = the selected number, empty = back. A value
+rem that is not a number from the list asks again
 set "PICK="
 set "_in="
 set /p "_in=!c0!%~2"
 if not defined _in exit /b 0
 set "_in=!_in:"=!"
-call :is_index "!_in!" %~1
-exit /b 0
+call :trim_var _in
+if not defined _in exit /b 0
+for /l %%i in (1,1,%~1) do if "!_in!"=="%%i" set "PICK=%%i"
+if defined PICK exit /b 0
+echo   !cErr!Type a number from the list, or leave it blank.!c0!
+goto :pick_number
 
 :is_index
 rem %1 = text, %2 = highest number -> PICK = the number when text is 1..%2
