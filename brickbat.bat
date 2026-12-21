@@ -311,14 +311,14 @@ echo(
 if "!DBX_RC!"=="0" goto :do_logout_ok
 call :show_err
 findstr /i /c:"unknown command" "%ERRF%" >nul 2>&1
-if not errorlevel 1 echo   !cWarn!Your Databricks CLI is too old for logout. Update it under Info.!c0!
+if not errorlevel 1 echo   !cWarn!Your Databricks CLI is old. Log out works only with v0.297 or newer. Update it under Info.!c0!
 call :pause_any
 goto :main
 :do_logout_ok
 for /f "usebackq delims=" %%l in ("%OUTF%") do echo   !cDim!%%l!c0!
 echo   !cOk!You are logged out of !DBX_PROFILE!.!c0!
 if defined _del (
-  echo   !cOk!The profile is deleted from .databrickscfg.!c0!
+  echo   !cOk!BrickBat deleted the profile from .databrickscfg.!c0!
   set "DBX_PROFILE="
 )
 call :pause_any
@@ -2750,7 +2750,7 @@ echo   Type the number of days that UNDROP TABLE can recover a dropped managed t
 echo   in the !UD_KIND! !cHead!!UD_NAME!!c0!. Type 7 to 30, or type 0 to turn UNDROP off.
 if "!UD_KIND!"=="schema" echo   !cDim!This setting has priority over the setting of the catalog !UD_CAT!.!c0!
 if "!UD_KIND!"=="catalog" echo   !cDim!If a schema in !UD_CAT! has its own setting, the schema keeps its setting.!c0!
-echo   !cDim!The setting applies only to tables and volumes that are dropped after the change.!c0!
+echo   !cDim!The setting applies only to the tables and volumes that users drop after the change.!c0!
 echo(
 :ud_ask
 set "_in="
@@ -2997,7 +2997,7 @@ if "!DBX_STATE!"=="IN" (
 )
 if defined ENV_AUTH echo   !cWarn!Note:!c0! !cDim!BrickBat does not use!ENV_AUTH! from Windows. It uses the profile above.!c0!
 if defined DATABRICKS_CONFIG_PROFILE if not "!DATABRICKS_CONFIG_PROFILE!"=="!DBX_PROFILE!" (
-  echo   !cWarn!Note:!c0! !cDim!DATABRICKS_CONFIG_PROFILE=!DATABRICKS_CONFIG_PROFILE! is set in Windows.!c0!
+  echo   !cWarn!Note:!c0! !cDim!Windows has DATABRICKS_CONFIG_PROFILE=!DATABRICKS_CONFIG_PROFILE!.!c0!
   echo   !cDim!      databricks commands without -p use that profile, not the CLI default.!c0!
 )
 echo(
@@ -4966,7 +4966,8 @@ set "_on=, the default"
 if "!UD_FROM!"=="schema" set "_on=, set on the schema !UD_CAT!.!UD_SCH!"
 if "!UD_FROM!"=="catalog" set "_on=, set on the catalog !UD_CAT!"
 if "!UD_H!"=="0" (
-  echo   Now: !cWarn!off!c0!!_on!. UNDROP cannot recover the tables that are dropped here.
+  echo   Now: !cWarn!off!c0!!_on!.
+  echo   UNDROP cannot recover the tables that users drop here.
   exit /b 0
 )
 set /a "_d=UD_H/24, _m=UD_H%%24"
