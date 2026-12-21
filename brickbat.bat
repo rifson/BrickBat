@@ -1864,7 +1864,7 @@ if defined _unk echo   !cDim!? = not read yet. Opening a table or changing its r
 echo(
 if "!V_N!"=="0" goto :tl_menu_empty
 echo   !cKey![O]!c0! Open a table     !cKey![F]!c0! Filter by name     !cKey![B]!c0! Back
-echo   !cKey![R]!c0! Change the retention of some or all of them
+echo   !cKey![R]!c0! Change the retention of some or all of these tables
 set "_mk=OFBR"
 if defined _unk if !V_N! leq !LOOKUP_LIMIT! (
   echo   !cKey![V]!c0! Read the retention of these !V_N! tables - one call each
@@ -1924,35 +1924,42 @@ for /f "usebackq delims=" %%n in ("%VISF%") do call :tl_fill %%n
 set "_prog="
 goto :tl_show
 
-rem ---- the retention of the tables picked - one ALTER TABLE each, two to set and reset
+rem ---- the retention of the tables selected - one ALTER TABLE each, two to set and reset
 :tl_ret
 echo(
-echo   Changes the retention of the tables you pick. Views, pipeline tables and tables
-echo   that are not Delta are left out.
+echo   Change the retention of some or all of these tables. Do these 3 steps:
+echo     1. Type the days of history.
+echo     2. Type the days for deleted files.
+echo     3. Select the tables.
+echo   BrickBat does not change views, pipeline tables or tables that are not Delta.
 echo(
-call :ask_retention
+call :ask_retention steps
 if errorlevel 1 goto :tl_show
 echo(
+echo   !cHead!Step 3 of 3: The tables!c0!
 call :tl_pick
 if errorlevel 1 goto :tl_show
 call :wh_ensure
 if errorlevel 1 goto :tl_show
-call :screen "Change the retention of !T_N! tables"
+call :screen "Change the retention of !T_NS!"
 echo(
-echo   !cDim!Reading the current retention of the tables not read yet - one call per table.!c0!
+echo   !cDim!BrickBat reads the tables that it did not read before. It makes one call for each table.!c0!
 echo(
 set "T_GO=0"
 set "_done=0"
 for /l %%i in (1,1,!T_N!) do call :tl_ret_row %%i
 echo(
 if "!T_GO!"=="0" (
-  echo   Nothing to change.
+  echo   There is nothing to change.
   call :pause_any
   goto :tl_show
 )
-echo   !cDim!Each change runs ALTER TABLE on SQL warehouse !WH_NAME!. It needs you to own the!c0!
-echo   !cDim!table, or have MANAGE on it. A shorter history can't be made longer again later.!c0!
-echo   Change the retention of the !T_GO! tables that change?
+set "T_GS=!T_GO! tables"
+if "!T_GO!"=="1" set "T_GS=1 table"
+echo   !cDim!BrickBat runs ALTER TABLE on the SQL warehouse !WH_NAME! for each table.!c0!
+echo   !cDim!To change a table, you must be its owner or have MANAGE on it.!c0!
+echo   !cDim!If you make the history shorter, you cannot recover the older history.!c0!
+echo   Change the retention of !T_GS!?
 call :confirm
 if not defined CONFIRMED goto :tl_show
 set "T_OK=0"
@@ -1961,9 +1968,14 @@ set "_done=0"
 for /l %%i in (1,1,!T_N!) do if defined T_DO_%%i call :tl_ret_one %%i
 echo(
 if "!T_OK!"=="!T_GO!" (
-  echo   !cOk!Changed the retention of all !T_GO! tables.!c0!
+  echo   !cOk!BrickBat changed the retention of !T_GS!.!c0!
 ) else (
-  echo   !cWarn!Changed the retention of !T_OK! of !T_GO! tables. Not changed:!T_FAIL!!c0!
+  if "!T_OK!"=="0" (
+    echo   !cErr!BrickBat did not change the retention.!c0!
+  ) else (
+    echo   !cWarn!BrickBat changed the retention of !T_OK! of !T_GO! tables.!c0!
+  )
+  echo   !cWarn!Not changed:!T_FAIL!!c0!
 )
 call :pause_any
 goto :tl_show
@@ -1981,17 +1993,18 @@ for %%e in (!_e!) do (
   set "_kn=!TL_KNOWN_%%e!"
 )
 if not defined _kn (
-  echo  !cKey!!_num:~-4!!c0!  !_tfn!  !cWarn!skipped - could not read it: !TI_ERR!!c0!
+  echo  !cKey!!_num:~-4!!c0!  !_tfn!  !cWarn!cannot read, no change!c0!
+  if defined TI_ERR echo        !cWarn!!TI_ERR!!c0!
   exit /b 0
 )
 call :tl_alterable !_e!
 if errorlevel 1 (
-  echo  !cKey!!_num:~-4!!c0!  !_tfn!  !cDim!skipped - !_why!!c0!
+  echo  !cKey!!_num:~-4!!c0!  !_tfn!  !cDim!!_why!, no change!c0!
   exit /b 0
 )
 call :ret_plan
 if not defined _chg (
-  echo  !cKey!!_num:~-4!!c0!  !_tfn!  !cDim!skipped - has this retention already!c0!
+  echo  !cKey!!_num:~-4!!c0!  !_tfn!  !cDim!has this retention now, no change!c0!
   exit /b 0
 )
 set "T_DO_%~1=1"
@@ -2160,7 +2173,7 @@ goto :tp_show
 echo(
 call :can_retain "!TI_TYPE!" "!TI_FMT!"
 if errorlevel 1 (
-  echo   !cWarn!Retention is set on Delta tables only - this is a !_why!.!c0!
+  echo   !cWarn!BrickBat sets the retention only on Delta tables. This is a !_why!.!c0!
   call :pause_any
   goto :tp_show
 )
@@ -2171,7 +2184,7 @@ set "_cd=!TI_DEL!"
 call :ret_plan
 if not defined _chg (
   echo(
-  echo   !cDim!!TI_NAME! has this retention already - nothing to change.!c0!
+  echo   !cDim!!TI_NAME! has this retention now. There is nothing to change.!c0!
   call :pause_any
   goto :tp_show
 )
@@ -2183,8 +2196,9 @@ echo   !cDim!History        !c0!!_pl!
 echo   !cDim!Deleted files  !c0!!_pd!
 call :ret_warn ""
 echo(
-echo   !cDim!This runs ALTER TABLE on SQL warehouse !WH_NAME!. It needs you to own the table,!c0!
-echo   !cDim!or have MANAGE on it. A shorter history can't be made longer again later.!c0!
+echo   !cDim!BrickBat runs ALTER TABLE on the SQL warehouse !WH_NAME!.!c0!
+echo   !cDim!To change the table, you must be its owner or have MANAGE on it.!c0!
+echo   !cDim!If you make the history shorter, you cannot recover the older history.!c0!
 echo   Change the retention of !cHead!!TI_NAME!!c0!?
 call :confirm
 if not defined CONFIRMED goto :tp_show
@@ -2192,10 +2206,10 @@ echo(
 call :ret_apply "!TI_NAME!"
 echo(
 if "!_rc!"=="0" (
-  echo   !cOk!The retention of !TI_NAME! is changed.!c0!
+  echo   !cOk!BrickBat changed the retention of !TI_NAME!.!c0!
 ) else (
   echo   !cErr!!SQL_ERR!!c0!
-  echo   !cDim!Nothing more was changed.!c0!
+  echo   !cDim!BrickBat did not make more changes.!c0!
 )
 call :pause_any
 goto :tp
@@ -4078,43 +4092,64 @@ if "!_why!"=="streaming table" exit /b 0
 exit /b 1
 
 :tl_pick
-rem Asks for numbers from the list shown -> T_N and T_E_i, the entry numbers, leaving out
-rem what can't get retention. errorlevel 1 = back
+rem Asks for numbers from the list shown -> T_N and T_E_i, the entry numbers, and T_NS, the
+rem count as text: 1 table or 3 tables. Leaves out what cannot get a retention. errorlevel 1 = back
 set "_vis= "
-for /f "usebackq delims=" %%n in ("%VISF%") do set "_vis=!_vis!%%n "
+set "_ex="
+set "_exn=0"
+for /f "usebackq delims=" %%n in ("%VISF%") do (
+  set "_vis=!_vis!%%n "
+  if !_exn! lss 2 set "_ex=!_ex! %%n"
+  set /a _exn+=1
+)
+echo   Type the numbers of the tables, with a space between them. For example:!_ex!
+echo   Type A for all the tables.
 :tl_pick_ask
 set "_in="
-set /p "_in=!c0!   Table numbers from the list, separated by spaces (A = all, blank = back): "
+set /p "_in=!c0!   Table numbers (blank = back): "
 if not defined _in exit /b 1
 set "_in=!_in:"=!"
 call :trim_var _in
 if not defined _in exit /b 1
 if /i "!_in!"=="A" set "_in=!_vis!"
 for /f "eol=, delims=0123456789, " %%x in ("!_in!") do (
-  echo   !cErr!Type numbers from the list, like 3 6 8, or A for all.!c0!
+  echo   !cErr!Type only table numbers from the list, or A for all.!c0!
   goto :tl_pick_ask
 )
 set "T_N=0"
 set "_bad="
-set "_left=0"
+set "_left="
+set "_leftn=0"
 for %%t in (!_in!) do (
   if "!_vis: %%t =!"=="!_vis!" (set "_bad=!_bad! %%t") else call :tl_pick_add %%t
 )
 for /l %%i in (1,1,!T_N!) do set "T_IN_!T_E_%%i!="
 if defined _bad (
-  echo   !cErr!Not in the list:!_bad!!c0!
+  echo   !cErr!These numbers are not in the list:!_bad!!c0!
   goto :tl_pick_ask
 )
-if not "!_left!"=="0" echo   !cDim!Left out !_left! - views, pipeline tables and tables that are not Delta.!c0!
-if "!T_N!"=="0" goto :tl_pick_ask
+if defined _left (
+  if not "!_left:~30!"=="" set "_left= !_leftn! tables"
+  echo   !cDim!Views, pipeline tables and tables that are not Delta, not changed:!_left!!c0!
+)
+if "!T_N!"=="0" (
+  echo   !cErr!Type the numbers of Delta tables.!c0!
+  goto :tl_pick_ask
+)
+set "T_NS=!T_N! tables"
+if "!T_N!"=="1" set "T_NS=1 table"
 exit /b 0
 
 :tl_pick_add
-rem %1 = list entry number. Adds it to T_E_i once
+rem %1 = list entry number. Adds it to T_E_i once, or to _left once
 if defined T_IN_%~1 exit /b 0
 call :tl_alterable %~1
 if errorlevel 1 (
-  set /a _left+=1
+  set "_lx=!_left! "
+  if "!_lx: %~1 =!"=="!_lx!" (
+    set "_left=!_left! %~1"
+    set /a _leftn+=1
+  )
   exit /b 0
 )
 set "T_IN_%~1=1"
@@ -4200,16 +4235,20 @@ rem  delta.deletedFileRetentionDuration: how long VACUUM keeps data files the
 rem    table no longer uses. Default interval 7 days.
 rem ============================================================================
 :ask_retention
-rem -> R_LOG and R_DEL: a number of days, D for the default, or empty to keep. errorlevel 1 = back
-echo   !cDim!History is how far back time travel and DESCRIBE HISTORY reach. Deleted files is how!c0!
-echo   !cDim!long VACUUM keeps files the table no longer uses. Defaults: 30 and 7 days. Time travel!c0!
-echo   !cDim!needs both the history and the files, so it reaches back as far as the shorter one.!c0!
-echo(
+rem %1 = steps: show the step labels, for many tables. -> R_LOG and R_DEL: a number of days,
+rem D for the default, or empty to keep. errorlevel 1 = back
+if "%~1"=="steps" echo   !cHead!Step 1 of 3: History!c0!
+echo   Time travel and DESCRIBE HISTORY go back this number of days. The default is 30 days.
 :ask_ret_log
 set "R_LOG="
 set /p "R_LOG=!c0!   History in days (blank = keep, D = default): "
 call :ret_input R_LOG
 if errorlevel 1 goto :ask_ret_log
+echo(
+if "%~1"=="steps" echo   !cHead!Step 2 of 3: Deleted files!c0!
+echo   VACUUM keeps the files that a table does not use for this number of days. The default is 7 days.
+echo   Time travel needs the history and these files. It goes back only to the shorter of the two.
+if not defined R_LOG echo   !cDim!The history does not change. If you leave this blank too, BrickBat goes back.!c0!
 :ask_ret_del
 set "R_DEL="
 set /p "R_DEL=!c0!   Deleted files in days (blank = keep, D = default): "
@@ -4336,8 +4375,11 @@ call :ret_days "!_nl!" 30
 set "_wl=!_rd!"
 call :ret_days "!_nd!" 7
 set "_wd=!_rd!"
-if defined _wd if !_wd! lss 7 echo %~1  !cWarn!Deleted files kept under 7 days: VACUUM can delete files that long queries or slow writers still read.!c0!
-if defined _wl if defined _wd if !_wl! lss !_wd! echo %~1  !cWarn!The history is shorter than the deleted files - time travel reaches back only !_wl! days.!c0!
+if defined _wd if !_wd! lss 7 (
+  echo %~1  !cWarn!A value under 7 days for deleted files is a risk.!c0!
+  echo %~1  !cWarn!VACUUM can delete files that a long query or a slow write still uses.!c0!
+)
+if defined _wl if defined _wd if !_wl! lss !_wd! echo %~1  !cWarn!The history is shorter than the deleted files. Time travel goes back only !_wl! days.!c0!
 exit /b 0
 
 :ret_apply
