@@ -51,20 +51,25 @@ Time travel needs the history and the files. Thus, time travel goes back only as
 
 ## Change the retention
 
-1. On a table or in a list of tables, press **R**.
-2. Type the days for **History** and for **Deleted files**. To keep a value, leave it blank. To use the default again, type **D**.
-3. In a list, type the numbers of the tables, or type **A** for all.
-4. BrickBat shows the change on each table. Confirm the change.
+On a table or in a list of tables, press **R**. In a list, BrickBat shows the 3 steps:
 
-BrickBat warns you if the deleted files are kept for less than 7 days. It also warns you if the history is shorter than the deleted files.
+1. **History.** Type the days of history.
+2. **Deleted files.** Type the days for deleted files.
+3. **The tables.** Type the numbers of the tables, with a space between them. Type **A** for all.
 
-BrickBat does not change views, materialized views, streaming tables or tables that are not Delta. For a table of a pipeline, set the properties in the pipeline.
+At steps 1 and 2, leave the value blank to keep it, or type **D** for the default. If both are blank, BrickBat goes back. On one table, BrickBat asks only for the two values.
+
+BrickBat shows the change on each table. Confirm the change.
+
+BrickBat warns you if VACUUM keeps the deleted files for less than 7 days. It also warns you if the history is shorter than the deleted files.
+
+BrickBat does not change views, pipeline tables (materialized views and streaming tables) or tables that are not Delta. For a pipeline table, set the properties in the pipeline.
 
 ## The SQL warehouse
 
 Changes to tables, the history and the dropped tables need a SQL warehouse. Browse and search do not need one.
 
-BrickBat asks for a warehouse the first time. It keeps your choice for each workspace. To select a different warehouse, press **W** in Tables.
+BrickBat asks you to select a warehouse the first time. It keeps your selection for each workspace. To select a different warehouse, press **W** in Tables.
 
 If the warehouse is stopped, it starts for the statement. BrickBat waits up to five minutes. You need CAN USE on the warehouse.
 

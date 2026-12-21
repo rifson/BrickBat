@@ -29,6 +29,8 @@ To update the CLI, press **I** on the front page, then press **U**.
 
 ## Use the menus
 
-- To select an item, press its key. For example, press **S** for `[S] Secrets`.
+- To select an item, press its key at `Select:`. For example, press **S** for `[S] Secrets`.
 - To go back, press **B**.
 - If BrickBat asks for text, the prompt tells you what an empty answer does. For example, `(blank = back)`.
+- If an answer is not correct, BrickBat tells you why and asks the same question again.
+- Some tasks have more steps. BrickBat shows the steps first, then `Step 1 of 3` and so on at each prompt.

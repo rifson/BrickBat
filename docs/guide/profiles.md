@@ -35,9 +35,13 @@ BrickBat also makes this profile the CLI default. Then all `databricks` commands
 ## Add a profile
 
 1. Press **N**.
-2. Paste the URL of the workspace.
-3. Type a short name for the profile. Use letters, digits, `-`, `_` and `.` only.
-4. Sign in to Databricks in your browser.
+2. Copy the workspace URL from the address bar of your browser. Then paste it at `Workspace URL (blank = back):`.
+3. Type a short name for the profile, for example `dev`, `test` or `prod`. Use letters, digits, `-`, `_` and `.` only.
+4. Sign in to Databricks in your browser. Then go back to the BrickBat window.
+
+If BrickBat cannot read the URL or the name, it tells you why and asks again. If the name has spaces, BrickBat changes them to `-`.
+
+BrickBat adds a profile on this computer only. It cannot add Databricks users. Your admins add the users.
 
 ![Add a profile](../screenshots/new-profile.png)
 
