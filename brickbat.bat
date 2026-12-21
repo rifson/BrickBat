@@ -748,7 +748,8 @@ if defined _ew (
 )
 call :load_secrets "!SP!" "!SCOPE!"
 if errorlevel 1 (
-  set "_st=!cWarn!cannot read the secrets: !SE_ERR!!c0!"
+  set "_st=!cWarn!cannot read the secrets!c0!"
+  set "_st2=!SE_ERR!"
 ) else (
   call :env_patterns "!_ew!"
   set "_st=!cOk!new secret!c0!"
@@ -785,47 +786,59 @@ if "!_rc!"=="0" (
 )
 exit /b 0
 
-rem ---- one principal's access in the scopes picked - one call each to read -------
+rem ---- one access level in the scopes selected - one call each to read ---------
 :list_grant
 if !V_N! gtr !LOOKUP_LIMIT! goto :list_home
 echo(
-echo   Gives one principal the same access in the scopes you pick. A user e-mail, a group name
-echo   or a service principal's application ID.
-echo   !cDim!users means everyone in the workspace. Existing access for the same principal is replaced.!c0!
+echo   Give the same access in some or all of these scopes. Do these 3 steps:
+echo     1. Type who gets access.
+echo     2. Select the access level.
+echo     3. Select the scopes.
+echo   If they have access in a scope now, BrickBat replaces it.
+echo(
+echo   !cHead!Step 1 of 3: Who gets access!c0!
+echo   Type the e-mail of a user, the name of a group, or the application ID of a service principal.
+echo   !cDim!To give access to all the users in the workspace, type users.!c0!
+rem A wrong answer asks again. Only blank goes back
+:list_grant_who
 set "PRIN="
-set /p "PRIN=!c0!   Principal (blank = back): "
+set /p "PRIN=!c0!   Who gets access (blank = back): "
 if not defined PRIN goto :list_home
 set "PRIN=!PRIN:"=!"
 call :trim_var PRIN
 if not defined PRIN goto :list_home
+rem Only digits: more likely a scope number than the name of a group
+call :only_digits PRIN
+if not errorlevel 1 (
+  echo   !cWarn!!PRIN! is a number.!c0! Give access to a group with the name !PRIN!?
+  call :confirm
+  if not defined CONFIRMED goto :list_grant_who
+)
 echo(
-echo   !cKey![R]!c0! READ     read secrets and list the keys
-echo   !cKey![W]!c0! WRITE    READ, plus add, update and delete secrets
-echo   !cKey![M]!c0! MANAGE   WRITE, plus change who has access
-echo   !cKey![B]!c0! Back
-echo(
-call :menu RWMB
-set "PERM="
-if "!MENU_KEY!"=="R" set "PERM=READ"
-if "!MENU_KEY!"=="W" set "PERM=WRITE"
-if "!MENU_KEY!"=="M" set "PERM=MANAGE"
+echo   !cHead!Step 2 of 3: The access level for !PRIN!!c0!
+call :perm_menu
 if not defined PERM goto :list_home
+echo(
+echo   !cHead!Step 3 of 3: The scopes for !PRIN!!c0!
 call :pick_scopes access
 if errorlevel 1 goto :list_home
-call :screen "Grant !PERM! in !T_N! scopes"
+call :screen "Give !PERM! access in !T_NS!"
 echo(
-echo   !cDim!Principal  !c0!!cHead!!PRIN!!c0!
-echo   !cDim!Reading the access on each of them - one call per scope, and it needs MANAGE.!c0!
+echo   !cDim!Who gets access  !c0!!cHead!!PRIN!!c0!
+echo   !cDim!BrickBat reads the access in each scope. It makes one call for each scope.!c0!
+echo   !cDim!To read or change the access in a scope, you must have MANAGE in that scope.!c0!
 echo(
 set "T_GO=0"
 for /l %%i in (1,1,!T_N!) do call :list_grant_row %%i
 echo(
 if "!T_GO!"=="0" (
-  echo   Nothing to change.
+  echo   There is nothing to change.
   call :pause_any
   goto :list_home
 )
-echo   Give !cHead!!PRIN!!c0! !PERM! in the !T_GO! scopes that change?
+set "T_GS=!T_GO! scopes"
+if "!T_GO!"=="1" set "T_GS=1 scope"
+echo   Give !cHead!!PRIN!!c0! !PERM! access in !T_GS!?
 call :confirm
 if not defined CONFIRMED goto :list_home
 set "T_OK=0"
@@ -834,11 +847,15 @@ set "T_LOST="
 for /l %%i in (1,1,!T_N!) do if defined T_DO_%%i call :list_grant_one %%i
 echo(
 if "!T_OK!"=="!T_GO!" (
-  echo   !cOk!!PRIN! now has !PERM! in all !T_GO! scopes.!c0!
+  echo   !cOk!BrickBat gave !PRIN! !PERM! access in !T_GS!.!c0!
 ) else (
-  echo   !cWarn!!PRIN! now has !PERM! in !T_OK! of !T_GO! scopes.!c0!
+  if "!T_OK!"=="0" (
+    echo   !cErr!BrickBat did not give the access.!c0!
+  ) else (
+    echo   !cWarn!BrickBat gave !PRIN! !PERM! access in !T_OK! of !T_GO! scopes.!c0!
+  )
   if defined T_FAIL echo   !cWarn!Not changed in:!T_FAIL!!c0!
-  if defined T_LOST echo   !cErr!Old access removed, but !PERM! not set in:!T_LOST!!c0!
+  if defined T_LOST echo   !cErr!BrickBat removed the old access, but did not give !PERM! access in:!T_LOST!!c0!
 )
 call :pause_any
 goto :list_after
@@ -849,23 +866,32 @@ set "T_DO_%~1="
 call :list_get !T_E_%~1!
 call :load_acls "!SP!" "!SCOPE!"
 if errorlevel 1 (
-  set "_st=!cWarn!skipped - its access can't be read: !AC_ERR!!c0!"
+  set "_st=!cWarn!cannot read the access, no change!c0!"
+  set "_st2=!AC_ERR!"
   call :plan_row %~1
   exit /b 0
 )
 call :acl_state
 set "T_CUR_%~1=!_cur!"
 if /i "!_cur!"=="!PERM!" (
-  set "_st=!cDim!skipped - has !PERM! already!c0!"
+  set "_st=!cDim!has !PERM! now, no change!c0!"
   call :plan_row %~1
   exit /b 0
 )
 set "T_DO_%~1=1"
 set /a T_GO+=1
-if defined _cur (set "_st=!cWarn!!_cur! now, becomes !PERM!!c0!") else set "_st=!cOk!new!c0!"
+if defined _cur (set "_st=!cWarn!replaces !_cur! with !PERM!!c0!") else set "_st=!cOk!new access!c0!"
 call :plan_row %~1
-if "!_cur!"=="MANAGE" if not "!PERM!"=="MANAGE" if "!_mg!"=="1" echo   !cWarn!        The only MANAGE entry there - afterwards only a workspace admin can change its access.!c0!
-if /i "!PRIN!"=="!DBX_USER!" if not "!PERM!"=="MANAGE" echo   !cWarn!        That is your login in !DBX_PROFILE! - with !PERM! you may no longer manage access there.!c0!
+rem _w1 = PRIN is your login, _w2 = PRIN has the only MANAGE entry there
+set "_w1="
+set "_w2="
+if /i "!PRIN!"=="!DBX_USER!" if not "!PERM!"=="MANAGE" set "_w1=1"
+if "!_cur!"=="MANAGE" if not "!PERM!"=="MANAGE" if "!_mg!"=="1" set "_w2=1"
+if defined _w1 echo        !cWarn!This is your login in !DBX_PROFILE!. After the change, you have !PERM! only.!c0!
+if defined _w2 (
+  echo        !cWarn!This is the only MANAGE access in this scope.!c0!
+  echo        !cWarn!After the change, only a workspace admin can change the access here.!c0!
+) else if defined _w1 echo        !cWarn!Then you can change the access only as a workspace admin or with MANAGE from a group.!c0!
 exit /b 0
 
 :list_grant_one
@@ -882,6 +908,20 @@ if "!DBX_RC!"=="0" (
   call :show_err
   if defined ACL_LOST (set "T_LOST=!T_LOST! !SP!:!SCOPE!") else set "T_FAIL=!T_FAIL! !SP!:!SCOPE!"
 )
+exit /b 0
+
+:perm_menu
+rem Asks for the access level -> PERM = READ, WRITE or MANAGE. Empty PERM = back
+echo   !cKey![R]!c0! READ     Read the secrets and list their names
+echo   !cKey![W]!c0! WRITE    READ, and add, update and delete secrets
+echo   !cKey![M]!c0! MANAGE   WRITE, and change who has access
+echo   !cKey![B]!c0! Back
+echo(
+call :menu RWMB
+set "PERM="
+if "!MENU_KEY!"=="R" set "PERM=READ"
+if "!MENU_KEY!"=="W" set "PERM=WRITE"
+if "!MENU_KEY!"=="M" set "PERM=MANAGE"
 exit /b 0
 
 :pick_scopes
@@ -966,13 +1006,16 @@ set "T_E_!T_N!=%~1"
 exit /b 0
 
 :plan_row
-rem %1 = target number, after list_get. Its list number, environment, scope and _st
+rem %1 = target number, after list_get. Its list number, environment, scope and _st. _st2 =
+rem a second line, for example an error. plan_row clears _st2
 set "_num=    !T_E_%~1!"
 set "_pp=!SP!"
 call :pad _pp 14
 set "_nm=!SCOPE!"
 call :pad _nm 44
 echo  !cKey!!_num:~-4!!c0!  !_pp! !_nm! !_st!
+if defined _st2 echo        !cWarn!!_st2!!c0!
+set "_st2="
 exit /b 0
 
 rem ---- look inside the scopes shown - one call each, never above the limit -----
@@ -1257,16 +1300,7 @@ call :confirm
 if not defined CONFIRMED goto :scope_page_show
 :acl_put_perm
 echo(
-echo   !cKey![R]!c0! READ     read secrets and list the keys
-echo   !cKey![W]!c0! WRITE    READ, plus add, update and delete secrets
-echo   !cKey![M]!c0! MANAGE   WRITE, plus change who has access
-echo   !cKey![B]!c0! Back
-echo(
-call :menu RWMB
-set "PERM="
-if "!MENU_KEY!"=="R" set "PERM=READ"
-if "!MENU_KEY!"=="W" set "PERM=WRITE"
-if "!MENU_KEY!"=="M" set "PERM=MANAGE"
+call :perm_menu
 if not defined PERM goto :scope_page_show
 call :acl_state
 echo(
@@ -5123,8 +5157,11 @@ if errorlevel 1 exit /b 0
 if "!_cur!"=="MANAGE" (
   echo(
   if /i "!PRIN!"=="!DBX_USER!" (
-    echo   !cWarn!You have MANAGE now. Another MANAGE holder or a workspace admin has to change your entry.!c0!
-  ) else echo   !cWarn!!PRIN! has MANAGE now. Open the scope and remove that entry with X first, then grant !PERM!.!c0!
+    echo   !cWarn!You have MANAGE now. To change your access, ask a workspace admin or another user with MANAGE.!c0!
+  ) else (
+    echo   !cWarn!!PRIN! has MANAGE now. BrickBat does not replace MANAGE access.!c0!
+    echo   !cWarn!Open the scope, remove this access with X, then give !PERM! access.!c0!
+  )
   exit /b 0
 )
 set "DBX_ARGS=secrets delete-acl "!SCOPE!" "!PRIN!" -p "!SP!""
@@ -5134,7 +5171,7 @@ set "DBX_ARGS=secrets put-acl "!SCOPE!" "!PRIN!" !PERM! -p "!SP!""
 call :dbx_args
 if not "!DBX_RC!"=="0" (
   set "ACL_LOST=1"
-  echo   !cErr!The old access for !PRIN! was removed, but !PERM! could not be set.!c0!
+  echo   !cErr!BrickBat removed the old access of !PRIN!, but could not give !PERM! access.!c0!
 )
 exit /b 0
 
